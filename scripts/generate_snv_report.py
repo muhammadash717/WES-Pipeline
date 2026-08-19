@@ -166,7 +166,7 @@ if len(primary_variants) > 0:
         r[0].text = gene + "\n(" + str(row.get("Transcript ID")).split(".")[0] + ")"
         r[1].text = str(row.get("hgvsc")) + ("; " + str(row.get("hgvsp")) if row.get("hgvsp") else "")
         r[2].text = str(row.get(f"Zygosity"))
-        r[3].text = ' '.join(re.findall(r'[A-Z][a-z]*', str(row.get("Franklin ACMG Class"))))
+        r[3].text = ' '.join(re.findall(r'[A-Z][a-z]*', str(row.get("GeneBe ACMG Class"))))
 
         r[4].text = "- " + str(row.get("OMIM")).replace(" | ", "\n- ") + "\n"
         add_hyperlink(r[4].paragraphs[-1], f"https://www.omim.org/entry/{gene_omim_id}", f"{gene} - OMIM: {gene_omim_id}")
@@ -198,7 +198,7 @@ if len(secondary_variants) > 0:
         r[0].text = gene + "\n(" + str(row.get("Transcript ID")).split(".")[0] + ")"
         r[1].text = str(row.get("hgvsc")) + ("; " + str(row.get("hgvsp")) if row.get("hgvsp") else "")
         r[2].text = str(row.get(f"Zygosity"))
-        r[3].text = ' '.join(re.findall(r'[A-Z][a-z]*', str(row.get("Franklin ACMG Class"))))
+        r[3].text = ' '.join(re.findall(r'[A-Z][a-z]*', str(row.get("GeneBe ACMG Class"))))
 
         r[4].text = "- " + str(row.get("OMIM")).replace(" | ", "\n- ") + "\n"
         add_hyperlink(r[4].paragraphs[-1], f"https://www.omim.org/entry/{gene_omim_id}", f"{gene} - OMIM: {gene_omim_id}")
@@ -230,7 +230,7 @@ if len(attached_variants) > 0:
         r[0].text = gene + "\n(" + str(row.get("Transcript ID")).split(".")[0] + ")"
         r[1].text = str(row.get("hgvsc")) + ("; " + str(row.get("hgvsp")) if row.get("hgvsp") else "")
         r[2].text = str(row.get(f"Zygosity"))
-        r[3].text = ' '.join(re.findall(r'[A-Z][a-z]*', str(row.get("Franklin ACMG Class"))))
+        r[3].text = ' '.join(re.findall(r'[A-Z][a-z]*', str(row.get("GeneBe ACMG Class"))))
 
         r[4].text = "- " + str(row.get("OMIM")).replace(" | ", "\n- ") + "\n"
         add_hyperlink(r[4].paragraphs[-1], f"https://www.omim.org/entry/{gene_omim_id}", f"{gene} - OMIM: {gene_omim_id}")
@@ -248,26 +248,26 @@ if len(primary_variants) > 0:
 
     for _, row in primary_variants.iterrows():
 
-        variant_type = str(row.get("Franklin Effect", ""))
+        variant_type = str(row.get("Effect", ""))
         hgvsc = str(row.get("hgvsc", ""))
         hgvsp = str(row.get("hgvsp", ""))
         zygosity = str(row.get(f"Zygosity", ""))
-        # exon_rank = str(row.get("exon_rank", ""))
-        # exon_count = str(row.get("exon_count", ""))
-        # intron_rank = str(row.get("intron_rank", ""))
-        # amino_acid = f'{str(row.get("aa_start", ""))}/{str(row.get("aa_length", ""))}'
+        exon_rank = str(row.get("Exon Rank", ""))
+        exon_count = str(row.get("Exon Count", ""))
+        intron_rank = str(row.get("Intron Rank", ""))
+        amino_acid = f'{str(row.get("AA Start", ""))}/{str(row.get("AA Length", ""))}'
 
-        # if len(exon_rank) > 0:
-        #     segment = 'exon'
-        #     segment_number = f'{int(exon_rank.rstrip(".0"))}/{exon_count}'
-        # else:
-        #     segment = 'intron'
-        #     segment_number = f'{int(intron_rank.rstrip(".0"))}/{int(exon_count)-1}'
+        if len(exon_rank) > 0:
+            segment = 'exon'
+            segment_number = f'{int(exon_rank)}/{exon_count}'
+        else:
+            segment = 'intron'
+            segment_number = f'{int(intron_rank)}/{int(exon_count)-1}'
 
         transcript_id = str(row.get("Transcript ID", ""))
         gene = str(row.get("Gene", ""))
         disease = str(row.get("OMIM", ""))
-        acmg = str(row.get("Franklin ACMG Class", ""))
+        acmg = str(row.get("GeneBe ACMG Class", ""))
         clinvar_class = str(row.get("ClinVar Classification", ""))
         hgnc_id = str(row.get("HGNC ID", ""))
         gene_description = str(row.get("Gene Description", ""))
@@ -276,10 +276,10 @@ if len(primary_variants) > 0:
         dbsnp = str(row.get("dbSNP"))
         diseases_description = str(row.get("Disease Summary", ""))
 
-        variant_paragraph = f"The {variant_type} variant {hgvsc}, is found in {zygosity} state in transcript {transcript_id} of the {gene} gene. "
+        variant_paragraph = f"The {variant_type} variant {hgvsc}, is found in {zygosity} state in {segment} {segment_number} of transcript {transcript_id} of the {gene} gene. "
 
         if len(hgvsp) > 0:
-            variant_paragraph = variant_paragraph + f"The protein-level change is {hgvsp}. "
+            variant_paragraph = variant_paragraph + f"The protein-level change is {hgvsp} affecting amino acid(s) {amino_acid}. "
 
         variant_paragraph = variant_paragraph + f"In silico prediction algorithms estimate that this variant would have the following effects: "
 
@@ -323,26 +323,26 @@ if len(secondary_variants) > 0:
 
     for _, row in secondary_variants.iterrows():
 
-        variant_type = str(row.get("Franklin Effect", ""))
+        variant_type = str(row.get("Effect", ""))
         hgvsc = str(row.get("hgvsc", ""))
         hgvsp = str(row.get("hgvsp", ""))
         zygosity = str(row.get(f"Zygosity", ""))
-        # exon_rank = str(row.get("exon_rank", ""))
-        # exon_count = str(row.get("exon_count", ""))
-        # intron_rank = str(row.get("intron_rank", ""))
-        # amino_acid = f'{str(row.get("aa_start", ""))}/{str(row.get("aa_length", ""))}'
+        exon_rank = str(row.get("Exon Rank", ""))
+        exon_count = str(row.get("Exon Count", ""))
+        intron_rank = str(row.get("Intron Rank", ""))
+        amino_acid = f'{str(row.get("AA Start", ""))}/{str(row.get("AA Length", ""))}'
 
-        # if len(exon_rank) > 0:
-        #     segment = 'exon'
-        #     segment_number = f'{int(exon_rank.rstrip(".0"))}/{exon_count}'
-        # else:
-        #     segment = 'intron'
-        #     segment_number = f'{int(intron_rank.rstrip(".0"))}/{int(exon_count)-1}'
+        if len(exon_rank) > 0:
+            segment = 'exon'
+            segment_number = f'{int(exon_rank)}/{exon_count}'
+        else:
+            segment = 'intron'
+            segment_number = f'{int(intron_rank)}/{int(exon_count)-1}'
 
         transcript_id = str(row.get("Transcript ID", ""))
         gene = str(row.get("Gene", ""))
         disease = str(row.get("OMIM", ""))
-        acmg = str(row.get("Franklin ACMG Class", ""))
+        acmg = str(row.get("GeneBe ACMG Class", ""))
         clinvar_class = str(row.get("ClinVar Classification", ""))
         hgnc_id = str(row.get("HGNC ID", ""))
         gene_description = str(row.get("Gene Description", ""))
@@ -351,10 +351,10 @@ if len(secondary_variants) > 0:
         dbsnp = str(row.get("dbSNP"))
         diseases_description = str(row.get("Disease Summary", ""))
 
-        variant_paragraph = f"The {variant_type} variant {hgvsc}, is found in {zygosity} state in transcript {transcript_id} of the {gene} gene. "
+        variant_paragraph = f"The {variant_type} variant {hgvsc}, is found in {zygosity} state in {segment} {segment_number} of transcript {transcript_id} of the {gene} gene. "
 
         if len(hgvsp) > 0:
-            variant_paragraph = variant_paragraph + f"The protein-level change is {hgvsp}. "
+            variant_paragraph = variant_paragraph + f"The protein-level change is {hgvsp} affecting amino acid(s) {amino_acid}. "
 
         variant_paragraph = variant_paragraph + f"In silico prediction algorithms estimate that this variant would have the following effects: "
 
@@ -398,26 +398,26 @@ if len(attached_variants) > 0:
 
     for _, row in attached_variants.iterrows():
 
-        variant_type = str(row.get("Franklin Effect", ""))
+        variant_type = str(row.get("Effect", ""))
         hgvsc = str(row.get("hgvsc", ""))
         hgvsp = str(row.get("hgvsp", ""))
         zygosity = str(row.get(f"Zygosity", ""))
-        # exon_rank = str(row.get("exon_rank", ""))
-        # exon_count = str(row.get("exon_count", ""))
-        # intron_rank = str(row.get("intron_rank", ""))
-        # amino_acid = f'{str(row.get("aa_start", ""))}/{str(row.get("aa_length", ""))}'
+        exon_rank = str(row.get("Exon Rank", ""))
+        exon_count = str(row.get("Exon Count", ""))
+        intron_rank = str(row.get("Intron Rank", ""))
+        amino_acid = f'{str(row.get("AA Start", ""))}/{str(row.get("AA Length", ""))}'
 
-        # if len(exon_rank) > 0:
-        #     segment = 'exon'
-        #     segment_number = f'{int(exon_rank.rstrip(".0"))}/{exon_count}'
-        # else:
-        #     segment = 'intron'
-        #     segment_number = f'{int(intron_rank.rstrip(".0"))}/{int(exon_count)-1}'
+        if len(exon_rank) > 0:
+            segment = 'exon'
+            segment_number = f'{int(exon_rank)}/{exon_count}'
+        else:
+            segment = 'intron'
+            segment_number = f'{int(intron_rank)}/{int(exon_count)-1}'
 
         transcript_id = str(row.get("Transcript ID", ""))
         gene = str(row.get("Gene", ""))
         disease = str(row.get("OMIM", ""))
-        acmg = str(row.get("Franklin ACMG Class", ""))
+        acmg = str(row.get("GeneBe ACMG Class", ""))
         clinvar_class = str(row.get("ClinVar Classification", ""))
         hgnc_id = str(row.get("HGNC ID", ""))
         gene_description = str(row.get("Gene Description", ""))
@@ -426,10 +426,10 @@ if len(attached_variants) > 0:
         dbsnp = str(row.get("dbSNP"))
         diseases_description = str(row.get("Disease Summary", ""))
 
-        variant_paragraph = f"The {variant_type} variant {hgvsc}, is found in {zygosity} state in transcript {transcript_id} of the {gene} gene. "
+        variant_paragraph = f"The {variant_type} variant {hgvsc}, is found in {zygosity} state in {segment} {segment_number} of transcript {transcript_id} of the {gene} gene. "
 
         if len(hgvsp) > 0:
-            variant_paragraph = variant_paragraph + f"The protein-level change is {hgvsp}. "
+            variant_paragraph = variant_paragraph + f"The protein-level change is {hgvsp} affecting amino acid(s) {amino_acid}. "
 
         variant_paragraph = variant_paragraph + f"In silico prediction algorithms estimate that this variant would have the following effects: "
 

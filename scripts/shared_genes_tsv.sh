@@ -55,7 +55,8 @@ genes=$(cat tmp_common.txt | tr '\n' ' ' | sed -E "s/ $//1")
 genes_for_snvs="${genes// /||}"
 genes_for_cnvs="${genes// /|}"
 sed -i 's#<span class=\"column_filtering\" onclick=\"applyHOMOfilter()\">Homozygous</span>#<span class=\"column_filtering\" onclick=\"applyHOMOfilter()\">Common Genes</span>#1' *.html
-sed -i 's/columnFilters\[6\]/columnFilters\[5\]/g' *.html
+sed -i 's/columnFilters\[6\]/columnFilters\[5\]/g' *_clinical.html
+sed -i 's/columnFilters\[7\]/columnFilters\[6\]/g' *_CNVs.html
 sed -i "s/hom|hemi/${genes_for_snvs}/1" *_clinical.html
 sed -i "s/hom|hemi/${genes_for_cnvs}/1" *_CNVs.html
 

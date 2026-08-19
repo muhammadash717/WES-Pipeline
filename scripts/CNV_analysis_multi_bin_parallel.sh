@@ -115,8 +115,8 @@ wait
 head -n 1 ${outdir}/bin_${bin_sizes[0]}/${sample}.${bin_sizes[0]}.CNVs.tsv > ${outdir}/${sample}_all_bins.tsv
 
 for d_size in "${bin_sizes[@]}"; do
-    tail -n +2 ${outdir}/bin_${d_size}/${sample}.${d_size}.CNVs.tsv >> ${outdir}/${sample}_all_bins.tsv
-done
+    tail -n +2 ${outdir}/bin_${d_size}/${sample}.${d_size}.CNVs.tsv 
+done | awk -F'\t' -v OFS='\t' '{ last[$20] = $0 } END { for (i in last) print last[i] }' >> ${outdir}/${sample}_all_bins.tsv
 
 ( echo -e "Gene\tCount"; cut -f19 ${outdir}/${sample}_all_bins.tsv | sed 's/, /\n/g' | sort | uniq -c | \
 sed -E 's/^\s+//g' | sort -nr | awk -F' ' 'BEGIN {OFS="\t"} {print $2, $1}' ) > ${outdir}/${sample}_cnv_counts.tsv
@@ -127,7 +127,7 @@ python3 ${PIPELINE_DIR}/scripts/cnv_genebe.py ${outdir}/${sample}_all_bins.tsv >
 # Perform the HTML rendering
 python3 ${PIPELINE_DIR}/scripts/html_render.py ${outdir}/${sample}_CNVs.tsv ${PIPELINE_DIR}/scripts/cnv_template.html
 
-rm ${outdir}/${sample}_all_bins.tsv
+# rm ${outdir}/${sample}_all_bins.tsv
 
 echo "=========================================="
 echo "All CNV analyses completed successfully for all bin sizes!"

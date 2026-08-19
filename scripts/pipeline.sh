@@ -43,6 +43,7 @@ R1=$1
 
 R2="${R1//_R1_/_R2_}"
 [[ -f $R2 ]] || R2="${R1//_1/_2}"
+[[ -f $R2 ]] || { echo "ERROR: R2 file not found!"; exit 1; }
 
 # Sample name extraction
 SAMPLE_NAME="$(basename "${R1}" | cut -d'_' -f1)"
@@ -53,6 +54,9 @@ PIPELINE_DIR="$(dirname $SCRIPTS)"
 RESULTS_DIR="${PIPELINE_DIR}/results"
 OUTPUT_DIR="${RESULTS_DIR}/${SAMPLE_NAME}"
 TMP_DIR="${OUTPUT_DIR}/tmp"
+
+# Exit if ${OUTPUT_DIR}/analysis_complete.txt exists, indicating a completed analysis (one line command)
+[[ -f "${OUTPUT_DIR}/analysis_complete.txt" ]] && { echo "ERROR: Analysis for ${SAMPLE_NAME} already completed!"; exit 1; }
 
 # Output folders
 mkdir -p ${OUTPUT_DIR}/{bam,vcf,annotation,logs,qc_metrics,cnv}
@@ -77,7 +81,7 @@ GATK_LOCAL_JAR="${PIPELINE_DIR}/tools/gatk-4.6.1.0/gatk-package-4.6.1.0-local.ja
 [[ -f $GATK_LOCAL_JAR ]] || { echo "ERROR: GATK jar file not found!" >&2; exit 1; }
 
 SAMTOOLS="${PIPELINE_DIR}/tools/samtools-1.22.1/samtools"
-[[ -f $SAMTOOLS ]] || { echo "ERROR: Samtools executable not found!" >&2; exit 1; }
+[[ -f $SAMTOOLS ]] || { echo "ERROR: SAMtools executable not found!" >&2; exit 1; }
 
 BCFTOOLS="${PIPELINE_DIR}/tools/bcftools-1.22/bcftools"
 [[ -f $BCFTOOLS ]] || { echo "ERROR: BCFtools executable not found!" >&2; exit 1; }
@@ -103,7 +107,7 @@ KNOWN_SITES_1="${PIPELINE_DIR}/tools/known_sites/Homo_sapiens_assembly38.known_s
 KNOWN_SITES_2="${PIPELINE_DIR}/tools/known_sites/Homo_sapiens_assembly38.known_indels"
 
 [[ -f ${KNOWN_SITES_1}.chr10.vcf.gz ]] || { echo "ERROR: Known Sites files are not found!" >&2; exit 1; }
-[[ -f ${KNOWN_SITES_2}.chr10.vcf.gz ]] || { echo "ERROR: Known INDELS files are not found!" >&2; exit 1; }
+[[ -f ${KNOWN_SITES_2}.chr10.vcf.gz ]] || { echo "ERROR: Known INDELs files are not found!" >&2; exit 1; }
 
 
 CHROMOSOMES=(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 X Y M)
@@ -150,8 +154,8 @@ echo
 ALIGNMENT_START=$(date +%s)
 echo -ne "[`date`]\tStep 1: Alignment and BAM sorting... "
 (
-${BWA_MEM2} mem -t ${BWA_THREADS} -R "@RG\tID:${SAMPLE_NAME}\tSM:${SAMPLE_NAME}\tPL:MGI" ${REF} ${R1} ${R2} | \
-${SAMTOOLS} sort -@ ${SORT_THREADS} -m ${MEMORY_PER_THREAD}G -l 1 --write-index -O BAM -T ${TMP_DIR} -o "${OUTPUT_DIR}/bam/${SAMPLE_NAME}.sorted.bam" -
+    ${BWA_MEM2} mem -t ${BWA_THREADS} -R "@RG\tID:${SAMPLE_NAME}\tSM:${SAMPLE_NAME}\tPL:MGI" ${REF} ${R1} ${R2} | \
+    ${SAMTOOLS} sort -@ ${SORT_THREADS} -m ${MEMORY_PER_THREAD}G -l 1 --write-index -O BAM -T ${TMP_DIR} -o "${OUTPUT_DIR}/bam/${SAMPLE_NAME}.sorted.bam" -
 ) &> ${OUTPUT_DIR}/logs/01_Alignment_BAMSorting.log
 print_elapsed_time "$ALIGNMENT_START"
 
@@ -159,23 +163,23 @@ print_elapsed_time "$ALIGNMENT_START"
 DEDUP_START=$(date +%s)
 echo -ne "[`date`]\tStep 2a: Marking Duplicates... "
 (
-${JAVA_BIN} -Xmx${MEMORY}G ${JAVA_OPTIONS} -jar ${GATK_LOCAL_JAR} MarkDuplicatesSpark \
-  --input ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.sorted.bam \
-  --output ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.dedup.bam \
-  --tmp-dir ${TMP_DIR} \
-  --metrics-file ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.dedup.metrics.txt \
-  --conf spark.local.dir="$TMP_DIR" \
-  --spark-master local[${SPARK_THREADS}] \
-  --read-validation-stringency LENIENT \
-  --create-output-bam-index true \
-  --create-output-bam-splitting-index false \
-  --conf spark.executor.cores=${SPARK_THREADS} \
-  --conf spark.executor.memory=${SPARK_EXECUTOR_MEMORY}g \
-  --conf spark.driver.memory=${SPARK_DRIVER_MEMORY}g \
-  --conf spark.serializer=org.apache.spark.serializer.KryoSerializer \
-  --conf spark.kryoserializer.buffer=64m \
-  --conf spark.kryoserializer.buffer.max=1024m \
-  --conf spark.hadoop.mapreduce.input.fileinputformat.split.minsize=0
+    ${JAVA_BIN} -Xmx${MEMORY}G ${JAVA_OPTIONS} -jar ${GATK_LOCAL_JAR} MarkDuplicatesSpark \
+    --input ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.sorted.bam \
+    --output ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.dedup.bam \
+    --tmp-dir ${TMP_DIR} \
+    --metrics-file ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.dedup.metrics.txt \
+    --conf spark.local.dir="$TMP_DIR" \
+    --spark-master local[${SPARK_THREADS}] \
+    --read-validation-stringency LENIENT \
+    --create-output-bam-index true \
+    --create-output-bam-splitting-index false \
+    --conf spark.executor.cores=${SPARK_THREADS} \
+    --conf spark.executor.memory=${SPARK_EXECUTOR_MEMORY}g \
+    --conf spark.driver.memory=${SPARK_DRIVER_MEMORY}g \
+    --conf spark.serializer=org.apache.spark.serializer.KryoSerializer \
+    --conf spark.kryoserializer.buffer=64m \
+    --conf spark.kryoserializer.buffer.max=1024m \
+    --conf spark.hadoop.mapreduce.input.fileinputformat.split.minsize=0
 ) &> ${OUTPUT_DIR}/logs/02_a_MarkDuplicates.log
 print_elapsed_time "$DEDUP_START"
 
@@ -183,11 +187,11 @@ print_elapsed_time "$DEDUP_START"
 CHROM_SPLIT_START=$(date +%s)
 echo -ne "[`date`]\tStep 2b: Chromosomes Splitting... "
 (
-for i in "${CHROMOSOMES[@]}"; do
-    ${SAMTOOLS} view -@ ${THREADS_PER_CHR} -b ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.dedup.bam chr${i} > ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.dedup.chr${i}.bam && \
-    ${SAMTOOLS} index ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.dedup.chr${i}.bam &
-done
-wait
+    for i in "${CHROMOSOMES[@]}"; do
+        ${SAMTOOLS} view -@ ${THREADS_PER_CHR} -b ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.dedup.bam chr${i} > ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.dedup.chr${i}.bam && \
+        ${SAMTOOLS} index ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.dedup.chr${i}.bam &
+    done
+    wait
 ) &> ${OUTPUT_DIR}/logs/02_b_ChromosomesSplitting.log
 print_elapsed_time "$CHROM_SPLIT_START"
 
@@ -261,12 +265,10 @@ echo -ne "[`date`]\tStep 8: Chromosomes Merging... "
 (
     ${SAMTOOLS} cat -o ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bqsr.bam $(ls -v ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bqsr.chr*.bam) && ${SAMTOOLS} index ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bqsr.bam &
     ${SAMTOOLS} cat -o ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.exonic.bam $(ls -v ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.exonic.chr*.bam) && ${SAMTOOLS} index ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.exonic.bam &
+    ${BCFTOOLS} concat --threads ${THREADS} -Oz -o ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.phased.vcf.gz $(ls -v ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.phased.chr*.vcf.gz) && ${TABIX} ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.phased.vcf.gz &
     wait
 
-    ${BCFTOOLS} concat --threads ${THREADS} -Oz -o ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.phased.vcf.gz $(ls -v ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.phased.chr*.vcf.gz)
-    ${TABIX} ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.phased.vcf.gz
-    ${BCFTOOLS} view -o ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.vcf.gz -Oz -R ${INTERVALS_20bp} --threads ${THREADS} ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.phased.vcf.gz
-    ${TABIX} ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.vcf.gz
+    ${BCFTOOLS} view -o ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.vcf.gz -Oz -R ${INTERVALS_20bp} --threads ${THREADS} ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.phased.vcf.gz && ${TABIX} ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.vcf.gz
 
     Rscript ${SCRIPTS}/calc_cn.R --bam ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.exonic.bam --bed ${INTERVALS_20bp} --output ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME} &
     python3 ${SCRIPTS}/wes_qc.py --bam ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.exonic.bam --vcf ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.vcf.gz --out ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}_QC.txt --bed ${INTERVALS_20bp} &
@@ -287,8 +289,14 @@ echo "(${GENDER})"
 GENEBE_START=$(date +%s)
 echo -ne "[`date`]\tStep 10: Annotation... "
 (
-    python3 ${SCRIPTS}/annotate_vcf.py ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.vcf.gz --output ${OUTPUT_DIR}/annotation/${SAMPLE_NAME} --gender ${GENDER} \
-            --hpo-data ${SCRIPTS}/gene_hpo_omim.tsv --genes-phenotypes ${SCRIPTS}/genes_to_all_phenotypes.tsv --patient-phenotype "${HPO}" --verbose 1
+    GENDER=$(cat ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.gender_determination.txt | grep -oP "Gender:\s\K(.*)")
+    python3 ${SCRIPTS}/vcf2genebe_new.py ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.vcf.gz --output ${OUTPUT_DIR}/annotation/${SAMPLE_NAME} --gender ${GENDER} \
+            --hpo-data ${SCRIPTS}/gene_hpo_omim.tsv --genes-phenotypes ${SCRIPTS}/genes_to_all_phenotypes.tsv --patient-phenotype "${HPO}"
+    # Rscript ${SCRIPTS}/annotated_sample_report.R ${OUTPUT_DIR}/annotation/${SAMPLE_NAME}_raw.tsv &
+
+   # Cleaning up the annotation output
+   # gzip -f ${OUTPUT_DIR}/annotation/${SAMPLE_NAME}_raw_api.tsv & (compressed during annotation)
+   gzip -f ${OUTPUT_DIR}/annotation/${SAMPLE_NAME}_annotated.tsv &
 ) &> ${OUTPUT_DIR}/logs/10_Annotation.log
 print_elapsed_time "$GENEBE_START"
 
@@ -311,7 +319,7 @@ echo -ne "[`date`]\tStep 12: Cleaning up... "
     # Cleaning up the bam and vcf files
     mv ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bqsr.bam ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bam
     mv ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bqsr.bam.bai ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bam.bai
-    # rm ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.sorted.*
+    rm ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.sorted.*
     rm ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.dedup.*
     rm ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.*chr* &
     rm ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.*chr*
@@ -325,16 +333,12 @@ echo -ne "[`date`]\tStep 12: Cleaning up... "
     cat $(ls -v ${OUTPUT_DIR}/logs/06_HardFiltering_chr*.log) > ${OUTPUT_DIR}/logs/06_HardFiltering.log && rm ${OUTPUT_DIR}/logs/06_HardFiltering_chr*.log &
     cat $(ls -v ${OUTPUT_DIR}/logs/07_Phasing_chr*.log) > ${OUTPUT_DIR}/logs/07_Phasing.log && rm ${OUTPUT_DIR}/logs/07_Phasing_chr*.log &
 
-    # Cleaning up the annotation output
-    gzip -f ${OUTPUT_DIR}/annotation/${SAMPLE_NAME}_raw.tsv &
-
     # Cleaning CNV bin directories
-    rm -rf ${OUTPUT_DIR}/cnv/bin_*
+    # rm -rf ${OUTPUT_DIR}/cnv/bin_*
 
     # Cleaning up the QC processes
-    rm ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}_data.tsv ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}_chrom_summary.tsv
-    cat $(ls -v ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.bqsr_data.chr*.table) > ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.bqsr_data.table && rm ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.bqsr_data.chr*.table &
-    rm ${OUTPUT_DIR}/qc_metrics/*_fastqc.zip &
+    rm ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}_data.tsv ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}_chrom_summary.tsv \
+       ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.bqsr_data.chr*.table ${OUTPUT_DIR}/qc_metrics/*_fastqc.zip &
 
     wait
 ) &> ${OUTPUT_DIR}/logs/12_CleaningUp.log
@@ -343,7 +347,7 @@ print_elapsed_time "$CLEANUP_START"
 grep -iP "error|warn|fail|exception|critical|fatal|trace|stack" ${OUTPUT_DIR}/logs/*.log | cut -d' ' -f2- | sort | uniq >> ${OUTPUT_DIR}/${SAMPLE_NAME}.stderr.log
 touch ${OUTPUT_DIR}/analysis_complete.txt
 
-rmdir ${TMP_DIR} || echo "Some errors occurred. Temporary directory is not empty. Please check ${OUTPUT_DIR}/${SAMPLE_NAME}.stderr.log"
+rmdir ${TMP_DIR} || echo "Some errors occurred. Temporary directory is not empty. Please check "
 
 echo -ne "[`date`]\tPipeline complete. GoodBye! "
 print_elapsed_time "$START"

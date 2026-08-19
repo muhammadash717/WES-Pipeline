@@ -53,9 +53,9 @@ plain_cnvs_df = pd.read_csv(plain_cnvs_file, sep="\t")
 
 if len(annotated_cnvs_df) == 0 or len(plain_cnvs_df) == 0:
     columns = [
-        "Chromosome", "Start", "End", "Type", "Classification", "Genes",
-        "Zygosity", "Depth", "Quality_per_size", "Dosage", "Score",
-        "OMIM_gene", "OMIM", "Gene_description", "Diseases_description", "HPO_Terms"
+        "Bin_size", "Chromosome", "Start", "End", "Type", "Classification", "Genes", "Zygosity",
+        "OMIM", "OMIM_gene", "Length", "Depth", "Quality_per_size", "Dosage", "Score",
+        "Gene_description", "Diseases_description", "HPO_Terms", "gene_name", "Cytoband"
     ]
     df = pd.DataFrame(columns=columns)
     df.to_csv(output_file, sep="\t", index=False)
@@ -140,21 +140,19 @@ grouped['Bin_size'] = bin_size
 # Keep only the necessary columns
 grouped = grouped.loc[:,["Bin_size", "Chromosome", "Start", "End", "Type", "Classification", "gene_symbol", "Zygosity", "OMIM", 'OMIM_gene', "Length", "Depth", "Quality_per_size", "Dosage", "Score", "Gene_description", 'Diseases_description', 'HPO_Terms', 'gene_name']]
 
-# Remove Benign CNVs
+# Remove Benign CNVs and without OMIM
 grouped = grouped[grouped["Classification"] != "Benign"]
+grouped = grouped[grouped["OMIM"] != ""]
 
 grouped.rename(columns={ "gene_symbol": "Genes" }, inplace=True)
 
-# --- Annotate ---
+# --- Add CytoBands---
 cytoband_df = pd.read_csv(f"{pipeline_path}/tools/SavvySuite/cytobands/cytoBand.txt",
                           sep="\t", header=None, names=["chrom", "chromStart", "chromEnd", "band", "gieStain"])
 if not grouped.empty:
-    grouped["Cytoband"] = grouped.apply(
-        lambda row: get_cytoband(row["Chromosome"], row["Start"], row["End"], cytoband_df), 
-        axis=1
-    )
+    grouped["Cytoband"] = grouped.apply(lambda row: get_cytoband(row["Chromosome"], row["Start"], row["End"], cytoband_df), axis=1)
 else:
-    grouped["Cytoband"] = None # Or any default value you prefer
+    grouped["Cytoband"] = None
 
 # Save to output TSV
 grouped.to_csv(output_file, sep="\t", index=False)

@@ -64,173 +64,191 @@ def now():
     return datetime.now().strftime('%A %d-%m-%Y %I:%M:%S %p')
 
 def compute_priority_score(df):
+    # Work on a copy to avoid SettingWithCopyWarning if working on slices
+    df = df.copy()
+    
     # Initialize score column
-    df['priority_score'] = 0
+    df['priority_score'] = 0        
 
-    ##### Population Frequency #####
-    # Use the MAF between gnomAD exomes and genomes to estimate population frequency.
+    ##### 1. Population Frequency #####
+    # Safely get max AF, handling instances where both might be NaN
     df['max_af'] = df[['genebe_gnomad_exomes_af', 'genebe_gnomad_genomes_af']].max(axis=1)
 
-    conditions_af = [df['max_af'] <= 0.0001,               # very rare (+3)
-        (df['max_af'] > 0.0001) & (df['max_af'] <= 0.01),  # rare      (+1)
-        df['max_af'] > 0.01]                               # common    (-5)    
-    choices_af = [3, 1, -5]
+    # We use np.select but ensure it only evaluates non-NaN elements properly
+    conditions_af = [
+        (df['max_af'] <= 0.0001) & (df['max_af'].notna()),
+        (df['max_af'] > 0.0001) & (df['max_af'] <= 0.01) & (df['max_af'].notna()),
+        (df['max_af'] > 0.01) & (df['max_af'].notna())
+    ]
+    choices_af = [10, 7, -10]
     df['priority_score'] += np.select(conditions_af, choices_af, default=0)
     df.drop(columns=['max_af'], inplace=True)
 
-    ##### Variant Effect #####
-    genebe_effect = 'genebe_effect'
-    franklin_effect = 'franklin_effect'
 
-    high_impact = ['transcript_ablation', 'splice_acceptor_variant', 'splice_donor_variant',
-        'stop_gained', 'frameshift_variant', 'stop_lost', 'start_lost', 'exon_loss_variant',
-        'transcript_amplification', 'disruptive_inframe_deletion', 'disruptive_inframe_insertion',
-        'SPLICE_ACCEPTOR', 'SPLICE_DONOR',
-        'FRAMESHIFT', 'START_LOSS', 'STOP_GAIN', 'STOP_LOSS']
+    ##### 2. Variant Effect (Handles Comma-Separated & Case Mismatches) #####
+    high_impact     = ['transcript_ablation', 'splice_acceptor_variant', 'splice_donor_variant',
+                       'stop_gained', 'frameshift_variant', 'stop_lost', 'start_lost', 'exon_loss_variant',
+                       'transcript_amplification', 'disruptive_inframe_deletion', 'disruptive_inframe_insertion',
+                       'splice_acceptor', 'splice_donor', 'frameshift', 'start_loss', 'stop_gain', 'stop_loss']
+    
     moderate_impact = ['splice_region_variant', 'conservative_inframe_insertion', 'conservative_inframe_deletion',
-        'missense_variant', 'protein_altering_variant', 'regulatory_region_ablation', 'initiator_codon_variant',
-        'SPLICE_REGION', 'NON_FRAMESHIFT', 'NON_SYNONYMOUS', 'START_GAIN']
-    low_impact = ['synonymous_variant', 'stop_retained_variant', 'start_retained_variant',
-        'incomplete_terminal_codon_variant', 'coding_sequence_variant', 'mature_miRNA_variant',
-        '5_prime_UTR_variant', '3_prime_UTR_variant', '5_prime_UTR_premature_start_codon_gain_variant',
-        'intron_variant', 'non_coding_transcript_exon_variant', 'upstream_gene_variant',
-        'downstream_gene_variant', 'intergenic_variant', 'intragenic_variant', 'SYNONYMOUS',
-        'DOWNSTREAM', 'INTERGENIC', 'INTRONIC', 'OTHER', 'UPSTREAM', 'UTR_3', 'UTR_5']
+                       'missense_variant', 'protein_altering_variant', 'regulatory_region_ablation', 'initiator_codon_variant',
+                       'splice_region', 'non_frameshift', 'non_synonymous', 'start_gain']
+    
+    low_impact      = ['synonymous_variant', 'stop_retained_variant', 'start_retained_variant', 'incomplete_terminal_codon_variant',
+                       'coding_sequence_variant', 'mature_mirna_variant', '5_prime_utr_variant', '3_prime_utr_variant',
+                       'intron_variant', 'non_coding_transcript_exon_variant', 'upstream_gene_variant', 'downstream_gene_variant',
+                       'intergenic_variant', 'intragenic_variant', '5_prime_utr_premature_start_codon_gain_variant',
+                       'synonymous', 'downstream', 'intergenic', 'intronic', 'other', 'upstream', 'utr_3', 'utr_5']
 
-    choices_effect = [6, 3, -4]
+    # Compile regex patterns to capture substring/comma-separated values safely
+    high_pattern = '|'.join([rf"\b{item}\b" for item in high_impact])
+    mod_pattern = '|'.join([rf"\b{item}\b" for item in moderate_impact])
+    low_pattern = '|'.join([rf"\b{item}\b" for item in low_impact])
 
-    genebe_condition = [df[genebe_effect].isin(high_impact),
-        df[genebe_effect].isin(moderate_impact),
-        df[genebe_effect].isin(low_impact)]
-    df['priority_score'] += np.select(genebe_condition, choices_effect, default=0)
+    for col in ['genebe_effect', 'franklin_effect']:
+        if col in df.columns:
+            str_col = df[col].fillna('').str.lower()
+            
+            cond_effect = [
+                str_col.str.contains(high_pattern, regex=True),
+                str_col.str.contains(mod_pattern, regex=True),
+                str_col.str.contains(low_pattern, regex=True)
+            ]
+            choices_effect = [10, 5, -6]
+            df['priority_score'] += np.select(cond_effect, choices_effect, default=0)
 
-    franklin_effect_cond = [df[franklin_effect].str.lower().isin(high_impact),
-        df[franklin_effect].str.lower().isin(moderate_impact),
-        df[franklin_effect].str.lower().isin(low_impact)]
-    df['priority_score'] += np.select(franklin_effect_cond, choices_effect, default=0)
 
-    ##### ACMG classification #####
-    df['priority_score'] = df['priority_score'].add(df['franklin_score'], fill_value=0)
-    df['priority_score'] = df['priority_score'].add(df['genebe_acmg_score'], fill_value=0)
-
-    ##### In Silico Predictions #####
+    ##### 3. In Silico Predictions (Safeguarded against NaN penalties) #####
+    
     # AlphaMissense
-    if 'genebe_alphamissense_score' in df.columns:
-        am_score = pd.to_numeric(df['genebe_alphamissense_score'], errors='coerce')
-        df.loc[am_score < 0.34, 'priority_score'] -= 2      # likely benign
-        df.loc[(am_score > 0.564), 'priority_score'] += 2   # likely pathogenic
-        df.loc[am_score > 0.9, 'priority_score'] += 2       # +2 more for strong prediction
+    am_score = pd.to_numeric(df['genebe_alphamissense_score'], errors='coerce')
+    df.loc[(am_score < 0.34) & (am_score.notna()), 'priority_score'] -= 2
+    df.loc[(am_score > 0.564) & (am_score.notna()), 'priority_score'] += 2
+    df.loc[(am_score > 0.9) & (am_score.notna()), 'priority_score'] += 2 # Accumulates an extra +2 if > 0.9
         
-    # APOGEE 2 (for mitochondrial missense variants)
-    if 'apogee2_score' in df.columns:
-        apogee = pd.to_numeric(df['apogee2_score'], errors='coerce')
-        df.loc[apogee >= 0.5, 'priority_score'] += 4
+    # APOGEE 2
+    apogee = pd.to_numeric(df['genebe_apogee2_score'], errors='coerce')
+    df.loc[(apogee >= 0.5) & (apogee.notna()), 'priority_score'] += 4
 
     # BayesDel noAF
-    if 'genebe_bayesdelnoaf_score' in df.columns:
-        bd_score = pd.to_numeric(df['genebe_bayesdelnoaf_score'], errors='coerce')
-        df.loc[bd_score >= -0.057, 'priority_score'] += 2
-        df.loc[bd_score < -0.057, 'priority_score'] -= 2
+    bd_score = pd.to_numeric(df['genebe_bayesdelnoaf_score'], errors='coerce')
+    df.loc[(bd_score >= -0.057) & (bd_score.notna()), 'priority_score'] += 2
+    df.loc[(bd_score < -0.057) & (bd_score.notna()), 'priority_score'] -= 2
 
-    # dbscSNV Ada (to predict the potential of SNVs to alter pre-mRNA splicing)
-    if 'dbscsnv_ada_score' in df.columns:
-        dbscsnv = pd.to_numeric(df['dbscsnv_ada_score'], errors='coerce')
-        df.loc[dbscsnv >= 0.6, 'priority_score'] += 3
+    # dbscSNV Ada
+    dbscsnv = pd.to_numeric(df['genebe_dbscsnv_ada_score'], errors='coerce')
+    df.loc[(dbscsnv >= 0.6) & (dbscsnv.notna()), 'priority_score'] += 3
 
-    # MitoTIP (for mitochondrial tRNA variants)
-    if 'mitotip_score' in df.columns:
-        mitotip = pd.to_numeric(df['mitotip_score'], errors='coerce')
-        df.loc[mitotip >= 16.25, 'priority_score'] += 2
-        df.loc[mitotip >= 12.66, 'priority_score'] += 2
+    # MitoTIP
+    mitotip = pd.to_numeric(df['genebe_mitotip_score'], errors='coerce')
+    df.loc[(mitotip >= 12.66) & (mitotip.notna()), 'priority_score'] += 2
+    df.loc[(mitotip >= 16.25) & (mitotip.notna()), 'priority_score'] += 2 # Accumulates an extra +2 if >= 16.25
 
     # phyloP100way
-    if 'genebe_phylop100way_score' in df.columns:
-        phylop = pd.to_numeric(df['genebe_phylop100way_score'], errors='coerce')
-        df.loc[phylop >= 2.27, 'priority_score'] += 2   # modest boost
-        df.loc[phylop < 0, 'priority_score'] -= 2
+    phylop = pd.to_numeric(df['genebe_phylop100way_score'], errors='coerce')
+    df.loc[(phylop >= 2.27) & (phylop.notna()), 'priority_score'] += 2   
+    df.loc[(phylop < 0) & (phylop.notna()), 'priority_score'] -= 2
 
     # REVEL
-    if 'genebe_revel_score' in df.columns:
-        revel_score = pd.to_numeric(df['genebe_revel_score'], errors='coerce')
-        df.loc[revel_score >= 0.5, 'priority_score'] += 2
-        df.loc[revel_score < 0.29, 'priority_score'] -= 2
+    revel_score = pd.to_numeric(df['genebe_revel_score'], errors='coerce')
+    df.loc[(revel_score >= 0.5) & (revel_score.notna()), 'priority_score'] += 2
+    df.loc[(revel_score < 0.29) & (revel_score.notna()), 'priority_score'] -= 2
 
     # SpliceAI
-    if 'genebe_spliceai_max_score' in df.columns:
-        splice_score = pd.to_numeric(df['genebe_spliceai_max_score'], errors='coerce')
-        df.loc[splice_score > 0.5, 'priority_score'] += 2
-        df.loc[(splice_score >= 0.2) & (splice_score <= 0.5), 'priority_score'] += 2
-        # df.loc[splice_score < 0.2, 'priority_score'] -= 2
+    splice_score = pd.to_numeric(df['genebe_spliceai_max_score'], errors='coerce')
+    df.loc[(splice_score >= 0.2) & (splice_score.notna()), 'priority_score'] += 2
 
-    # 6. ClinVar classification & Review Status
-    clinvar_classification = {'Pathogenic': 10, 'Likely pathogenic': 10, 'Pathogenic/Likely pathogenic': 10,
-                              'Conflicting classifications of pathogenicity': 2, 'Uncertain significance': 0,
-                              'Likely benign': -8, 'Benign': -8, 'Benign/Likely benign': -8}
-    if 'genebe_clinvar_classification' in df.columns:
-        df['priority_score'] += df['genebe_clinvar_classification'].map(clinvar_classification).fillna(0)
 
-    clinvar_review_status = {"no assertion criteria provided": 0, "no classification provided": 0,
-                             "criteria provided, conflicting classifications": 2, "criteria provided, single submitter": 2,
-                             "criteria provided, multiple submitters, no conflicts": 5, "reviewed by expert panel": 7, "practice guideline": 10}
-    if 'genebe_clinvar_review_status' in df.columns:
-        df['priority_score'] += df['genebe_clinvar_review_status'].map(clinvar_review_status).fillna(0)
+    ##### 4. ACMG classification (Lowercased Map Verification) #####
+    acmg_classification = {
+        'pathogenic': 10, 'likely pathogenic': 10, 'likely benign': -10, 'benign': -10,
+        'low benign support': 0, 'low pathogenic support': 0, 'moderate pathogenic support': 0,
+        'uncertain': 0, 'uncertain significance': 0
+    }
+    
+    franklin_acmg_clean = df['franklin_classification'].fillna('').str.strip().str.lower()
+    genebe_acmg_clean = df['genebe_acmg_classification'].fillna('').str.strip().str.lower()
+    
+    df['priority_score'] += franklin_acmg_clean.map(acmg_classification).fillna(0)
+    df['priority_score'] += genebe_acmg_clean.map(acmg_classification).fillna(0)
 
-    ##### Disease Association #####
-    # Boost for Gene‑Disease Association
-    if 'OMIM_gene' in df.columns:
-        df.loc[df['OMIM'].notna(), 'priority_score'] += 2
 
-    # Boost for high Matched_HPO_Ratio
-    if 'Matched_HPO_Ratio' in df.columns:
-        ratio = pd.to_numeric(df['Matched_HPO_Ratio'], errors='coerce').fillna(0)
-        df.loc[ratio >= 0.75, 'priority_score'] += 3
-        df.loc[(ratio >= 0.5) & (ratio < 0.75), 'priority_score'] += 2
-        df.loc[(ratio < 0.5) & (ratio > 0), 'priority_score'] += 1
-        df.loc[ratio == 0, 'priority_score'] -= 1
+    ##### 5. ClinVar information #####
+    clinvar_classification = {
+        'pathogenic': 7, 'likely pathogenic': 7, 'pathogenic/likely pathogenic': 7,
+        'conflicting classifications of pathogenicity': 2, 'uncertain significance': 0,
+        'likely benign': -10, 'benign': -10, 'benign/likely benign': -10
+    }
+    genebe_cv_clean = df['genebe_clinvar_classification'].fillna('').str.strip().str.lower()
+    df['priority_score'] += genebe_cv_clean.map(clinvar_classification).fillna(0)
+
+    clinvar_review_status = {
+        "no assertion criteria provided": 0, "no classification provided": 0,
+        "criteria provided, conflicting classifications": 1, "criteria provided, single submitter": 1,
+        "criteria provided, multiple submitters, no conflicts": 3, "reviewed by expert panel": 7, 
+        "practice guideline": 10
+    }
+    genebe_status_clean = df['genebe_clinvar_review_status'].fillna('').str.strip().str.lower()
+    df['priority_score'] += genebe_status_clean.map(clinvar_review_status).fillna(0)
+
+
+    ##### 6. Phenotype Association #####
+    ratio = pd.to_numeric(df['Matched_HPO_Ratio'], errors='coerce').fillna(0)
+    
+    conditions_ratio = [
+        (ratio >= 0.75),
+        (ratio > 0.5) & (ratio < 0.75),
+        (ratio <= 0.5) & (ratio > 0)
+    ]
+    choices_ratio = [6, 4, 2]
+    df['priority_score'] += np.select(conditions_ratio, choices_ratio, default=0)
         
-    ##### Zygosity Scoring with MOI Awareness #####
 
-    # Create boolean columns for MOIs
+    ##### 7. Zygosity Scoring with MOI Awareness #####
     df['is_AR_gene'] = df['OMIM'].str.contains(', AR', case=True, na=False)
     df['is_AD_gene'] = df['OMIM'].str.contains(', AD', case=True, na=False)
     df['is_XL_gene'] = df['OMIM'].str.contains(', XL', case=True, na=False)
+    
+    zygosity_clean = df['zygosity'].fillna('').str.strip().str.lower()
 
-    # ----- AUTOSOMAL RECESSIVE (AR) -----
-    # HOMOZYGOUS variants in AR genes get the highest boost
-    ar_hom_condition = ((df['zygosity'] == 'homozygous') & (df['is_AR_gene'] == True))
-    df.loc[ar_hom_condition, 'priority_score'] += 10
-
-    # HETEROZYGOUS variants in AR genes (carriers, less relevant alone)
-    ar_het_condition = ((df['zygosity'] == 'heterozygous') & (df['is_AR_gene'] == True))
-    df.loc[ar_het_condition, 'priority_score'] += 2
-
-    # ----- AUTOSOMAL DOMINANT (AD) -----
-    # HETEROZYGOUS variants in AD genes are sufficient for disease
-    ad_het_condition = ((df['zygosity'] == 'heterozygous') & (df['is_AD_gene'] == True))
-    df.loc[ad_het_condition, 'priority_score'] += 4
-
-    # HOMOZYGOUS in AD genes (often more severe phenotype)
-    ad_hom_condition = ((df['zygosity'] == 'homozygous') & (df['is_AD_gene'] == True))
-    df.loc[ad_hom_condition, 'priority_score'] += 6
-
-    # ----- X-LINKED (XL) -----
-    # HOMOZYGOUS variants for X-linked genes
-    xl_hom_condition = df['zygosity'].isin(['homozygous', 'hemizygous']) & (df['is_XL_gene'] == True)
-    df.loc[xl_hom_condition, 'priority_score'] += 8
-
-    # HETEROZYGOUS variants for X-linked genes
-    xl_het_condition = ((df['zygosity'] == 'heterozygous') & (df['is_XL_gene'] == True))
-    df.loc[xl_het_condition, 'priority_score'] += 4
-
-    # ----- UNKNOWN/NO MOI -----
+    # Conditions setup
+    ar_hom_condition = ((zygosity_clean == 'homozygous') & (df['is_AR_gene'] == True))
+    ar_het_condition = ((zygosity_clean == 'heterozygous') & (df['is_AR_gene'] == True))
+    ad_het_condition = ((zygosity_clean == 'heterozygous') & (df['is_AD_gene'] == True))
+    ad_hom_condition = ((zygosity_clean == 'homozygous') & (df['is_AD_gene'] == True))
+    xl_hom_condition = (zygosity_clean.isin(['homozygous', 'hemizygous'])) & (df['is_XL_gene'] == True)
+    xl_het_condition = ((zygosity_clean == 'heterozygous') & (df['is_XL_gene'] == True))
+    
     unknown_pattern = ((~df['is_AR_gene']) & (~df['is_AD_gene']) & (~df['is_XL_gene']))
-    df.loc[unknown_pattern & df['zygosity'].isin(['homozygous', 'hemizygous', 'homoplasmic']), 'priority_score'] += 4
 
+    # Scoring application
+    df.loc[ar_hom_condition, 'priority_score'] += 15
+    df.loc[ar_het_condition, 'priority_score'] += 4
+    df.loc[ad_het_condition, 'priority_score'] += 8
+    df.loc[ad_hom_condition, 'priority_score'] += 6
+    df.loc[xl_hom_condition, 'priority_score'] += 8
+    df.loc[xl_het_condition, 'priority_score'] += 4
+    df.loc[unknown_pattern & zygosity_clean.isin(['homozygous', 'hemizygous', 'homoplasmic']), 'priority_score'] += 2
+
+    # Boost for P/LP variants in manifesting states
+    # Making classification checking case-insensitive to safely capture 'Pathogenic' and 'Likely Pathogenic'
+    is_pathogenic_base = franklin_acmg_clean.isin(['pathogenic', 'likely pathogenic'])
+    pathogenic_manifesting = (ar_hom_condition | ad_het_condition | xl_hom_condition) & is_pathogenic_base
+    df.loc[pathogenic_manifesting, 'priority_score'] += 10
+
+    # Boost variants on chromosomes Y and M
+    is_chr_y_m = df['chr'].fillna('').str.strip().str.upper().isin(['Y', 'M'])
+    df.loc[is_chr_y_m, 'priority_score'] += 7
+    df.loc[is_chr_y_m & is_pathogenic_base, 'priority_score'] += 7
+
+    # Cleanup temporary columns
     df.drop(columns=['is_AR_gene', 'is_AD_gene', 'is_XL_gene'], inplace=True)
 
-    # Sort by priority score descending (highest first)
+    # Convert to Int64 to allow integer display alongside potential native null handling safely
     df['priority_score'] = df['priority_score'].astype('Int64')
     df = df.sort_values('priority_score', ascending=False).reset_index(drop=True)
+
     return df
 
 def get_zygosity(genotype):
@@ -538,7 +556,7 @@ async def annotate_vcf(vcf_path: str, output_path: str, gender: str = None, verb
 
     # Add space between franklin classes (LikelyBenign >> Likely Benign)
     df['franklin_classification'] = [' '.join(re.findall(r'[A-Z][a-z]*', str(val))) for val in df['franklin_classification']]
-    df['genebe_acmg_classification'] = [val.replace('_',' ').title() for val in df['genebe_acmg_classification']]
+    df['genebe_acmg_classification'] = [str(val).replace('_',' ').title() for val in df['genebe_acmg_classification']]
 
     # Integrating with HPO data
     if hpo_data:
@@ -590,8 +608,8 @@ async def annotate_vcf(vcf_path: str, output_path: str, gender: str = None, verb
     df.to_csv(output_path, sep='\t', index=False)
     print(f"\n*** Annotated variants with priority scores saved to: {output_path}")
 
-    # Generate clinical variants (priority_score > 10)
-    clinical_df = df[df['priority_score'] > 10].copy()
+    # Generate clinical variants (priority_score > 20)
+    clinical_df = df[df['priority_score'] > 20].copy()
 
     # Get gene counts for compound heterozygosity and common genes (in couple cases)
     gene_counts = clinical_df['franklin_gene'].value_counts().reset_index()
@@ -648,7 +666,7 @@ async def annotate_vcf(vcf_path: str, output_path: str, gender: str = None, verb
     # Save the clinical variants to a separate TSV for HTML rendering
     clinical_output = output_path.replace("_raw.tsv", "_clinical.tsv")
     clinical_df.to_csv(clinical_output, sep='\t', index=False)
-    # print(f"*** Clinical variants (priority_score > 10) saved to: {clinical_output}")
+    # print(f"*** Clinical variants (priority_score > 20) saved to: {clinical_output}")
 
     # Perform the HTML rendering
     os.system(f"python3 {script_path}/html_render.py {clinical_output} {script_path}/snv_template.html")
@@ -665,7 +683,7 @@ async def annotate_vcf(vcf_path: str, output_path: str, gender: str = None, verb
     print(f"Output file path      : {output_path}")
     print(f"Dataset Structure     : {len(df)} rows * {len(df.columns)} columns")
     print(f"Duplicate Rows        : {duplicate_count} (must be 0)")
-    print(f"Clinical Variants     : {len(clinical_df)} (priority_score > 10)")
+    print(f"Clinical Variants     : {len(clinical_df)} (priority_score > 20)")
     print(f"Total time (Rate)     : {int(elapsed/60)} mins ({rate*60} vari/min)")
     print(f"Failed Annotation     : GeneBe ({stats['genebe_failed']}) — Franklin details ({stats['franklin_details_failed']}) — Franklin classify ({stats['franklin_classify_failed']})")
     print("———————————————————————————————————————————")

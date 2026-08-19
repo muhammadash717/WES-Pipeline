@@ -68,8 +68,7 @@ RUN wget https://github.com/biod/sambamba/releases/download/v1.0.1/sambamba-1.0.
 COPY scripts/ /opt/scripts/
 
 # Set environment variables
-ENV PATH="/opt:/opt/gatk-4.6.1.0:/opt/bwa-mem2-2.2.1_x64-linux:/opt/annovar:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-ENV ANNOVAR="/opt/annovar"
+ENV PATH="/opt:/opt/gatk-4.6.1.0:/opt/bwa-mem2-2.2.1_x64-linux:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 WORKDIR /data
 

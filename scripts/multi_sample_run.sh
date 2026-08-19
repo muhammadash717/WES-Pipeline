@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Exit on error, undefined variable, or error in a pipeline
-set -euo pipefail
+#set -euo pipefail
 
 # Path to WES pipeline script
 SCRIPTS="$(dirname "$(readlink -f "$0")")"
