@@ -8,6 +8,9 @@ Requirements:
     - Python 3.7+
     - aiohttp (Install via: pip3 install aiohttp)
     - pandas  (Install via: pip3 install pandas)
+
+Updates/Improvments:
+    - Filter out INDELS larger than 50 bp.
 """
 
 import os
@@ -38,8 +41,10 @@ logger = logging.getLogger(__name__)
 # ---------- VARIABLES ----------
 script_path = os.path.dirname(os.path.realpath(__file__))
 GENEBE_URL = "https://api.genebe.net/cloud/api-public/v1/variants"
-GENEBE_EMAIL = "muhammad.ashraf@cis.asu.edu.eg"
-GENEBE_API_KEY = "ak-Wn0W6imzZhVu62P348uRn2laC"
+# GENEBE_EMAIL = "30007170100491@sci.asu.edu.eg"
+# GENEBE_API_KEY = "ak-dU4yP3KIjY1Ub3GA3XtRLq5DEygirq0r"
+GENEBE_EMAIL = "muhammadashraf0100491@sci.asu.edu.eg"
+GENEBE_API_KEY = "ak-pqt0Ux5SjriGKqmhbQGonIkmT"
 
 # ---------- Column Definitions ----------
 VCF_COLS = ["chr", "pos", "ref", "alt", "genotype", "zygosity"]
@@ -183,31 +188,39 @@ def get_zygosity(genotype: str) -> str:
         return "."
     return "homozygous" if genotype[0] == genotype[-1] else "heterozygous"
 
-# def extract_mane_select(dict_list):
-#     """Refactored to avoid axis=1 apply overhead"""
-#     if isinstance(dict_list, list):
-#         for d in dict_list:
-#             if d.get("canonical", ""): return d
-#         for d in dict_list:
-#             if str(d.get("mane_select", "")).startswith("NM_"): return d
-#     elif isinstance(dict_list, dict):
-#         return dict_list
-#     return None
+def is_gc_rich(seq, min_len=10, gc_threshold=0.75):
+    """Checks if a sequence meets or exceeds the GC ratio threshold.
+    min_len prevents filtering single-base SNPs (e.g., a single 'C' or 'G')."""
+    if len(seq) < min_len:
+        return False
+    gc_count = sum(1 for base in seq.upper() if base in ('G', 'C'))
+    return (gc_count / len(seq)) >= gc_threshold
+
+def has_homopolymer(seq, min_run_length=7):
+    """Detects consecutive runs of the same base (e.g., GGGGG or AAAAA)."""
+    seq_upper = seq.upper()
+    return any(base * min_run_length in seq_upper for base in ('A', 'C', 'G', 'T'))
 
 def parse_vcf(vcf_path: str) -> List[Dict]:
     variants = []
     try:
         with gzip.open(vcf_path, "rt") as f:
             for line in f:
-                if line.startswith("#"): continue
-                parts = line.strip().split("\t", 9) # Max splits for speed
-                if len(parts) < 10: continue
+                if line.startswith("#"): continue           # Skip header lines
+                parts = line.strip().split("\t", 9)         # Max splits for speed
+                if len(parts) < 10: continue                # Skip malformed lines
+
                 chrom = parts[0].replace("chr", "")
                 pos, ref, alt_field, sample = int(parts[1]), parts[3], parts[4], parts[9]
-                
-                genotype = sample.split(":")[0]
+
+                if is_gc_rich(ref) or has_homopolymer(ref): continue  # Filter out GC-rich or homopolymer reference sequences
+
+                genotype = sample.split(":")[0]             # Extract genotype (e.g., 0/1, 1/1)
+
                 for a in alt_field.split(","):
-                    if a in (".", "*"): continue
+                    if a in (".", "*"): continue                        # Skip missing or placeholder alleles
+                    if is_gc_rich(a) or has_homopolymer(a): continue    # Filter out GC-rich or homopolymer alternate sequences
+                    if abs(len(a) - len(ref)) > 50: continue            # Filter out indels > 50 bp
                     variants.append({"chrom": chrom, "pos": pos, "ref": ref, "alt": a, "genotype": genotype})
     except Exception as e:
         logger.critical(f"Failed to parse VCF {vcf_path}: {e}")
@@ -418,10 +431,10 @@ async def annotate_vcf(vcf_path: str, output_path: str, gender: str = None, batc
     priority_out = output_path.replace("_raw_api.tsv", "_annotated.tsv")
     df.to_csv(priority_out, sep='\t', index=False)
     
-    clinical_df = df[df['priority_score'] >= 20].copy()
+    clinical_df = df[df['priority_score'] >= 0].copy()
     
     gene_counts_out = output_path.replace("_raw_api.tsv", "_gene_counts.tsv")
-    clinical_df['gene_symbol'].value_counts().reset_index().to_csv(gene_counts_out, sep='\t', header=False, index=False)
+    clinical_df[clinical_df['priority_score'] >= 20]['gene_symbol'].value_counts().reset_index().to_csv(gene_counts_out, sep='\t', header=False, index=False)
 
     clinical_df["Franklin Class"] = '<a href="https://franklin.genoox.com/clinical-db/variant/snp/' + clinical_df["chr"].astype(str) + '-' + clinical_df["pos"].astype(str) + '-' + clinical_df["ref"].astype(str) + '-' + clinical_df["alt"].astype(str) + '-hg38" target="_blank">link</a>'
 
@@ -457,14 +470,22 @@ async def annotate_vcf(vcf_path: str, output_path: str, gender: str = None, batc
         clinical_df["OMIM Phenotype IDs"] = clinical_df["OMIM Phenotype IDs"].apply(lambda row: '<br>'.join(f'<a href="https://omim.org/entry/{i.replace("OMIM:", "").strip()}" target="_blank">{i.strip()}</a>' for i in str(row).split(';')) if pd.notnull(row) else '')
     
     clinical_output = output_path.replace("_raw_api.tsv", "_clinical.tsv")
-    clinical_df.to_csv(clinical_output, sep='\t', index=False)
+    score_10_output = output_path.replace("_raw_api.tsv", "_score_10.tsv")
+    score_00_output = output_path.replace("_raw_api.tsv", "_score_00.tsv")
+    clinical_df[clinical_df['Priority Score'] >= 20].to_csv(clinical_output, sep='\t', index=False)
+    clinical_df[(clinical_df['Priority Score'] < 20) & (clinical_df['Priority Score'] >= 10)].to_csv(score_10_output, sep='\t', index=False)
+    clinical_df[(clinical_df['Priority Score'] < 10) & (clinical_df['Priority Score'] >= 00)].to_csv(score_00_output, sep='\t', index=False)
     logger.info(f"Clinical variants saved to: {clinical_output}")
 
     # Safe Subprocess Execution for HTML Rendering
     try:
         logger.info("Executing HTML renderer...")
         subprocess.run(["python3", os.path.join(script_path, "html_render.py"), clinical_output, os.path.join(script_path, "snv_template.html")], check=True, capture_output=True, text=True)
+        subprocess.run(["python3", os.path.join(script_path, "html_render.py"), score_10_output, os.path.join(script_path, "snv_template.html")], check=True, capture_output=True, text=True)
+        subprocess.run(["python3", os.path.join(script_path, "html_render.py"), score_00_output, os.path.join(script_path, "snv_template.html")], check=True, capture_output=True, text=True)
         if os.path.exists(clinical_output): os.remove(clinical_output)
+        if os.path.exists(score_10_output): os.remove(score_10_output)
+        if os.path.exists(score_00_output): os.remove(score_00_output)
     except subprocess.CalledProcessError as e:
         logger.error(f"HTML rendering failed. Stderr: {e.stderr}")
     except FileNotFoundError:

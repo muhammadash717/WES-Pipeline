@@ -360,7 +360,7 @@ def main():
                     'flagstat_mapped_reads': flag.get('mapped_reads'),
                     'flagstat_mapped_percent': flag.get('mapped_percent'),
                     'flagstat_duplicates': flag.get('duplicates'),
-                    'dup_rate_percent': flag.get('dup_rate_percent')})
+                    'dup_rate_percent': round(flag.get('dup_rate_percent'),2)})
 
     # 2) coverage (prefer samtools depth; optionally mosdepth if you implement parsing)
     cov = None

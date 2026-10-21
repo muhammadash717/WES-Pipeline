@@ -27,8 +27,8 @@ from aiohttp import BasicAuth, ClientTimeout
 # ---------- VARIABLES ----------
 script_path = os.path.dirname(os.path.realpath(__file__)) # The path of this script (to get the html rendering files)
 GENEBE_URL = "https://api.genebe.net/cloud/api-public/v1/variants"
-GENEBE_EMAIL = "muhammadashraf0100491@sci.asu.edu.eg"
-GENEBE_API_KEY = "ak-pqt0Ux5SjriGKqmhbQGonIkmT"
+GENEBE_EMAIL = "30007170100491@sci.asu.edu.eg"
+GENEBE_API_KEY = "ak-dU4yP3KIjY1Ub3GA3XtRLq5DEygirq0r"
 
 # ---------- Column Definitions ----------
 VCF_COLS = ["chr", "pos", "ref", "alt", "genotype", "zygosity"]

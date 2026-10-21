@@ -15,7 +15,7 @@ if [ "$#" -eq 0 ]; then
     exit 1
 fi
 
-echo -e "\nStarting batch processing for $# samples...\n"
+echo -e "\nStarting batch processing for $# samples..."
 
 
 FAMILY_NAME="$(basename "$1" | cut -d'_' -f1)"

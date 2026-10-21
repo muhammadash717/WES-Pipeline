@@ -48,8 +48,12 @@ pipeline_path = os.path.dirname(script_path)
 bin_size = os.path.basename(plain_cnvs_file).split('.')[1]
 
 # Read both TSVs
-annotated_cnvs_df = pd.read_csv(annotated_cnvs_file, sep="\t")
-plain_cnvs_df = pd.read_csv(plain_cnvs_file, sep="\t")
+try:
+    annotated_cnvs_df = pd.read_csv(annotated_cnvs_file, sep="\t")
+    plain_cnvs_df = pd.read_csv(plain_cnvs_file, sep="\t")
+except pd.errors.EmptyDataError:
+    annotated_cnvs_df = pd.DataFrame()
+    plain_cnvs_df = pd.DataFrame()
 
 if len(annotated_cnvs_df) == 0 or len(plain_cnvs_df) == 0:
     columns = [
