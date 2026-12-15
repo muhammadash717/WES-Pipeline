@@ -109,12 +109,11 @@ EXPANSION_CATALOG="${PIPELINE_DIR}/tools/ExpansionHunter-v5.0.0-linux_x86_64/var
 [[ -f $EXPANSION_CATALOG ]] || { echo "ERROR: Expansion Catalog file not found!" >&2; exit 1; }
 
 INTERVALS="${PIPELINE_DIR}/tools/twist_exome_bed_files/hg38_exome_v2.0.2_flanking_100bp"          # Splitted by chromosome (*_chr10.bed)
-# INTERVALS="${PIPELINE_DIR}/tools/bgi_bed_files/BGI_Exome_V5_kit_flanking_100bp"
-[[ -f "${INTERVALS}_chr10.bed" ]] || { echo "ERROR: Splitted Intervals are not found!" >&2; exit 1; }
-
 INTERVALS_20bp="${PIPELINE_DIR}/tools/twist_exome_bed_files/hg38_exome_v2.0.2_flanking_20bp.bed"  # For the SNVs
+# INTERVALS="${PIPELINE_DIR}/tools/bgi_bed_files/BGI_Exome_V5_kit_flanking_100bp"
 # INTERVALS_20bp="${PIPELINE_DIR}/tools/bgi_bed_files/BGI_Exome_V5_kit_flanking_20bp.bed"
 [[ -f $INTERVALS_20bp ]] || { echo "ERROR: 20bp Intervals BED file not found!" >&2; exit 1; }
+[[ -f "${INTERVALS}_chr10.bed" ]] || { echo "ERROR: Splitted Intervals are not found!" >&2; exit 1; }
 
 KNOWN_SITES_1="${PIPELINE_DIR}/tools/known_sites/Homo_sapiens_assembly38.known_sites"
 KNOWN_SITES_2="${PIPELINE_DIR}/tools/known_sites/Homo_sapiens_assembly38.known_indels"
@@ -128,7 +127,7 @@ CHRS=$((${#CHROMOSOMES[@]} - 2)) # exclude small chromosomes (M and Y)
 
 TOTAL_THREADS=$(nproc)
 THREADS=$((TOTAL_THREADS-1)) # Leave 1 thread as buffer
-BWA_THREADS=$((THREADS * 4 / 5)) # Using 80%
+BWA_THREADS=$((THREADS * 4 / 5)) # Using 80%        (Used also for QC)
 SORT_THREADS=$((THREADS * 3 / 10)) # Using 30%
 SPARK_THREADS=$((THREADS * 3 / 10)) # Using 30%
 THREADS_PER_CHR=$(((THREADS / CHRS) + 1))
@@ -147,8 +146,8 @@ echo "***** R2: ${R2} *****"
 
 echo "***** Results Directory: ${OUTPUT_DIR} *****"
 
-if [[ -f "${PIPELINE_DIR}/HPO/${SAMPLE_NAME}.hpo" ]]; then
-    HPO="${PIPELINE_DIR}/HPO/${SAMPLE_NAME}.hpo"
+if [[ -f "${PIPELINE_DIR}/HPO/${SAMPLE_NAME}_hpo.txt" ]]; then
+    HPO="${PIPELINE_DIR}/HPO/${SAMPLE_NAME}_hpo.txt"
     echo "***** Sample Phenotype found. Using HPO terms given. *****"
 else
     HPO=""
@@ -157,7 +156,7 @@ fi
 
 echo -n "***** Utilizing ${THREADS}/${TOTAL_THREADS} CPUs (${THREADS_PER_CHR}/chr)"
 echo " and ${MEMORY}/${TOTAL_MEMORY} GB RAM (${MEMORY_PER_CHR}GB/chr and ${MEMORY_PER_THREAD}GB/thread) *****"
-echo "***** Using Java binary: ${JAVA_BIN} *****"
+echo "***** Using BED Intervals: $(basename ${INTERVALS%_*_*}) *****"
 echo
 
 ### Step 0: Quality Control with FastQC... ###
@@ -285,7 +284,7 @@ for i in "${CHROMOSOMES[@]}"; do
                     --tmp-dir ${TMP_DIR} &> ${OUTPUT_DIR}/logs/05_VariantCalling_chr${i}.log
 
                 (${BCFTOOLS} view --threads ${THREADS_PER_CHR} ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.raw.chr${i}.vcf.gz | \
-                    ${BCFTOOLS} filter -e 'ALT="*" || QUAL<30 || QD<2 || (TYPE="snp" && (GQ<10 || SOR>3 || FS>60 || MQ<40 || MQRankSum<-12.5 || ReadPosRankSum<-8)) || (TYPE="indel" && (MQ<60 || SOR > 10 || FS>200 || ReadPosRankSum<-20))' | \
+                    ${BCFTOOLS} filter -e 'ALT="*" || QUAL<30 || INFO/DP<20 || QD<2 || (TYPE="snp" && (GQ<10 || SOR>3 || FS>60 || MQ<40 || MQRankSum<-12.5 || ReadPosRankSum<-8)) || (TYPE="indel" && (MQ<60 || SOR > 10 || FS>200 || ReadPosRankSum<-20))' | \
                     ${BCFTOOLS} norm -m-both --threads ${THREADS_PER_CHR} -Oz -o ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.hard-filtered.chr${i}.vcf.gz && \
                     ${TABIX} ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.hard-filtered.chr${i}.vcf.gz ) &> ${OUTPUT_DIR}/logs/06_HardFiltering_chr${i}.log
 
@@ -318,8 +317,9 @@ MERGE_START=$(date +%s); echo -ne "[`date`]\tStep 8: Chromosomes Merging... "
 
             ${BCFTOOLS} view -o ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.vcf.gz -Oz -R ${INTERVALS_20bp} --threads ${THREADS} ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.phased.vcf.gz && ${TABIX} ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.vcf.gz
 
-            Rscript ${SCRIPTS}/calc_cn.R --bam ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.exonic.bam --bed ${INTERVALS_20bp} --output ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME} &
-            python3 ${SCRIPTS}/wes_qc.py --bam ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.exonic.bam --vcf ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.vcf.gz --out ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}_QC.txt --bed ${INTERVALS_20bp} &
+            # Rscript ${SCRIPTS}/calc_cn.R --bam ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.exonic.bam --bed ${INTERVALS_20bp} --output ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME} &
+            # python3 ${SCRIPTS}/wes_qc.py --bam ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.exonic.bam --vcf ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.vcf.gz --out ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}_QC.txt --bed ${INTERVALS_20bp} &
+            python3 ${SCRIPTS}/wes_qc_report.py --bam ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.exonic.bam --vcf ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.vcf.gz --bed ${INTERVALS_20bp} --sample ${SAMPLE_NAME} --outdir ${OUTPUT_DIR}/qc_metrics/ --threads ${BWA_THREADS} &
         ); then
             touch "${FLAG_DIR}/${SAMPLE_NAME}_MergeChromosomes.DONE" && rm -f "${FLAG_DIR}/${SAMPLE_NAME}_MergeChromosomes.FAIL"
         else
@@ -352,13 +352,13 @@ GENEBE_START=$(date +%s); echo -ne "[`date`]\tStep 10: GeneBe Annotation... "
     if [[ ! -f "${FLAG_DIR}/${SAMPLE_NAME}_Annotation.DONE" ]]; then
         if (
             GENDER=$(cat ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.gender_determination.txt | grep -oP "Gender:\s\K(.*)")
-            python3 ${SCRIPTS}/vcf2genebe_new.py ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.vcf.gz --output ${OUTPUT_DIR}/annotation/${SAMPLE_NAME} --gender ${GENDER} \
+            python3 ${SCRIPTS}/new_priority_transcript.py ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.vcf.gz --output ${OUTPUT_DIR}/annotation/${SAMPLE_NAME} --gender ${GENDER} \
                     --hpo-data ${SCRIPTS}/gene_hpo_omim.tsv --genes-phenotypes ${SCRIPTS}/genes_to_all_phenotypes.tsv --patient-phenotype "${HPO}"
             gzip -f ${OUTPUT_DIR}/annotation/${SAMPLE_NAME}_annotated.tsv
             
             ## Running ExpansionHunter to detect nucleotides repeats (beta)
-            ${EXPANSION_HUNTER} --reads ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bqsr.bam --sex ${GENDER,,} --reference ${REF} --variant-catalog ${EXPANSION_CATALOG} --output-prefix ${OUTPUT_DIR}/expansions/${SAMPLE_NAME}_ExpansionHunter --log-level error
-            (echo -e "CHROM\tSTART\tEND\tREF\tALT\tFILTER\tINFO_RU\tINFO_VARID\tINFO_REPID\tGT\tLC\tSO"; ${BCFTOOLS} query -i 'FILTER == "PASS" & ALT != "." && FORMAT/LC > 20' -f '%CHROM\t%POS\t%INFO/END\t%INFO/REF\t%ALT\t%FILTER\t%INFO/RU\t%INFO/VARID\t%INFO/REPID\t[%GT\t%LC\t%SO]\n' ${OUTPUT_DIR}/expansions/${SAMPLE_NAME}_ExpansionHunter.vcf) | sed -E 's/STR|[<>]//g' > ${OUTPUT_DIR}/expansions/${SAMPLE_NAME}_ExpansionHunter.tsv
+            # ${EXPANSION_HUNTER} --reads ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bqsr.bam --sex ${GENDER,,} --reference ${REF} --variant-catalog ${EXPANSION_CATALOG} --output-prefix ${OUTPUT_DIR}/expansions/${SAMPLE_NAME}_ExpansionHunter --log-level error
+            # (echo -e "CHROM\tSTART\tEND\tREF\tALT\tFILTER\tINFO_RU\tINFO_VARID\tINFO_REPID\tGT\tLC\tSO"; ${BCFTOOLS} query -i 'FILTER == "PASS" & ALT != "." && FORMAT/LC > 20' -f '%CHROM\t%POS\t%INFO/END\t%INFO/REF\t%ALT\t%FILTER\t%INFO/RU\t%INFO/VARID\t%INFO/REPID\t[%GT\t%LC\t%SO]\n' ${OUTPUT_DIR}/expansions/${SAMPLE_NAME}_ExpansionHunter.vcf) | sed -E 's/STR|[<>]//g' > ${OUTPUT_DIR}/expansions/${SAMPLE_NAME}_ExpansionHunter.tsv
             
         ); then
             touch "${FLAG_DIR}/${SAMPLE_NAME}_Annotation.DONE" && rm -f "${FLAG_DIR}/${SAMPLE_NAME}_Annotation.FAIL"
@@ -391,12 +391,12 @@ CLEANUP_START=$(date +%s); echo -ne "[`date`]\tStep 12: Cleaning up... "
     if [[ ! -f "${FLAG_DIR}/${SAMPLE_NAME}_Cleanup.DONE" ]]; then
         if (
             # Appending the gender determination to the QC metrics file
-            grep -v density ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.gender_determination.txt | sed -E 's/: /:\t/g' >> ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}_QC.txt &
+            # grep -v density ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.gender_determination.txt | sed -E 's/: /:\t/g' >> ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}_QC.txt &
 
             # Cleaning up the bam and vcf files
             mv ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bqsr.bam ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bam
             mv ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bqsr.bam.bai ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bam.bai
-            rm ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.sorted.*
+            # rm ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.sorted.*
             rm ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.dedup.*
             rm ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.*chr* &
             rm ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.*chr*
@@ -414,8 +414,7 @@ CLEANUP_START=$(date +%s); echo -ne "[`date`]\tStep 12: Cleaning up... "
             # rm -rf ${OUTPUT_DIR}/cnv/bin_*
 
             # Cleaning up the QC processes
-            rm ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}_data.tsv ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}_chrom_summary.tsv \
-               ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.bqsr_data.chr*.table ${OUTPUT_DIR}/qc_metrics/*_fastqc.zip &
+            rm ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.bqsr_data.chr*.table ${OUTPUT_DIR}/qc_metrics/*_fastqc.zip &
 
             wait
         ); then

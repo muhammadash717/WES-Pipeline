@@ -76,6 +76,9 @@ run_cnv_analysis() {
     awk 'BEGIN {FS=OFS="\t"} (NR == 1 || ($5 > 10 && (($8 > 10) || ($8 > 5 && $9 > 0.1))))' \
         "${bin_outdir}/${sample}.${d_size}.CNVs.raw.tsv" > "${bin_outdir}/${sample}.${d_size}.CNVs.filtered.tsv"
 
+    # Step 3: Filter CNVs ()
+    # awk -f ${PIPELINE_DIR}/scripts/savvycnv_qc.awk "${bin_outdir}/${sample}.${d_size}.CNVs.raw.tsv" | cut -f1-10 > "${bin_outdir}/${sample}.${d_size}.CNVs.filtered.tsv"
+
     # Step 4: Annotate CNVs using ClassifyCNV
     mkdir -p "${ClassifyCNV}/temp_${d_size}/"
     rm -rf ${ClassifyCNV}/temp_${d_size}/*

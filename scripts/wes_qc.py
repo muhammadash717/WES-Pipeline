@@ -1,18 +1,5 @@
 #!/usr/bin/env python3
-"""
-wes_qc_report.py
 
-Usage:
-    python wes_qc_report.py --bam sample.bam --vcf sample.vcf.gz --out sample_QC.txt [--bed targets.bed]
-
-Produces a single TXT report with QC metrics and pass/fail vs recommended reference ranges.
-Optional JSON output for machine parsing.
-
-Requirements:
- - Python 3.8+
- - samtools (required for some BAM-derived metrics)
- - Optional: mosdepth, picard, verifyBamID/verifyBamID2, bcftools
-"""
 import argparse
 import subprocess
 import shutil

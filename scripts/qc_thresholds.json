@@ -1,0 +1,73 @@
+{
+  "_comment": "Edit/remove entries as needed. Use null for an open bound. If you change bounds without giving 'ref', the REFERENCE text is regenerated.",
+  "flagstat_mapped_percent": {
+    "ref": "> 95%",
+    "min": 95,
+    "max": null,
+    "warn_min": 90,
+    "warn_max": null
+  },
+  "dup_rate_percent": {
+    "ref": "< 20%",
+    "min": null,
+    "max": 20,
+    "warn_min": null,
+    "warn_max": 30
+  },
+  "on_target_read_percent": {
+    "ref": "> 60%",
+    "min": 60,
+    "max": null,
+    "warn_min": 40,
+    "warn_max": null
+  },
+  "mean_coverage": {
+    "ref": "> 40-80X",
+    "min": 40,
+    "max": null,
+    "warn_min": 30,
+    "warn_max": null
+  },
+  "pct_bases_ge_20": {
+    "ref": "> 90-95%",
+    "min": 90,
+    "max": null,
+    "warn_min": 80,
+    "warn_max": null
+  },
+  "fold_80_base_penalty": {
+    "ref": "< 2.5",
+    "min": null,
+    "max": 2.5,
+    "warn_min": null,
+    "warn_max": 3.5
+  },
+  "total_variants": {
+    "ref": "between 30K and 50K",
+    "min": 30000,
+    "max": 50000,
+    "warn_min": 24000,
+    "warn_max": 60000
+  },
+  "ti_tv": {
+    "ref": "between 2 and 3.5",
+    "min": 2,
+    "max": 3.5,
+    "warn_min": 1.8,
+    "warn_max": 3.8
+  },
+  "het_hom": {
+    "ref": "between 1 and 2.5",
+    "min": 1,
+    "max": 2.5,
+    "warn_min": 0.8,
+    "warn_max": 3.0
+  },
+  "verifybamid_freemix_percent": {
+    "ref": "< 3%",
+    "min": null,
+    "max": 3,
+    "warn_min": null,
+    "warn_max": 5
+  }
+}
