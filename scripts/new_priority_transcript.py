@@ -254,19 +254,20 @@ def parse_vcf(vcf_path: str) -> List[Dict]:
         with gzip.open(vcf_path, "rt") as f:
             for line in f:
                 if line.startswith("#"): continue           # Skip header lines
+
                 parts = line.strip().split("\t", 9)         # Max splits for speed
                 if len(parts) < 10: continue                # Skip malformed lines
 
                 chrom = parts[0].replace("chr", "")
                 pos, ref, alt_field, sample = int(parts[1]), parts[3], parts[4], parts[9]
 
-                if is_gc_rich(ref) or has_homopolymer(ref): continue  # Filter out GC-rich or homopolymer reference sequences
+                # if is_gc_rich(ref) or has_homopolymer(ref): continue  # Filter out GC-rich or homopolymer reference sequences
 
                 genotype = sample.split(":")[0]             # Extract genotype (e.g., 0/1, 1/1)
 
                 for a in alt_field.split(","):
                     if a in (".", "*"): continue                        # Skip missing or placeholder alleles
-                    if is_gc_rich(a) or has_homopolymer(a): continue    # Filter out GC-rich or homopolymer alternate sequences
+                    # if is_gc_rich(a) or has_homopolymer(a): continue    # Filter out GC-rich or homopolymer alternate sequences
                     if abs(len(a) - len(ref)) > 50: continue            # Filter out indels > 50 bp
                     variants.append({"chrom": chrom, "pos": pos, "ref": ref, "alt": a, "genotype": genotype})
     except Exception as e:
@@ -476,7 +477,8 @@ async def annotate_vcf(vcf_path: str, output_path: str, gender: str = None, batc
     
     priority_out = output_path.replace("_raw_api.tsv", "_annotated.tsv")
     df.to_csv(priority_out, sep='\t', index=False)
-    
+    subprocess.Popen(['gzip', '-f', priority_out])
+
     clinical_df = df[df['priority_score'] >= 0].copy()
     
     gene_counts_out = output_path.replace("_raw_api.tsv", "_gene_counts.tsv")

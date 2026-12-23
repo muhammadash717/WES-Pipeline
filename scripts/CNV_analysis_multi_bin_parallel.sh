@@ -24,7 +24,7 @@ GATK_LOCAL_JAR="${PIPELINE_DIR}/tools/gatk-4.6.1.0/gatk-package-4.6.1.0-local.ja
 SavvySuite="${PIPELINE_DIR}/tools/SavvySuite"
 ClassifyCNV="${PIPELINE_DIR}/tools/ClassifyCNV"
 cytobands_file="${SavvySuite}/cytobands/cytoBand.txt"
-controls_dir="${SavvySuite}/Controls/${gender}"
+controls_dir="${SavvySuite}/Controls/new_cohort/${gender}"
 
 # Add Java tools to CLASSPATH
 export CLASSPATH=${GATK_LOCAL_JAR}:${SavvySuite}
@@ -64,20 +64,24 @@ run_cnv_analysis() {
     # Step 1: Coverage Binner
     java -Xmx2g CoverageBinner -d "${d_size}" "${file}" > "${bin_outdir}/${sample}.${d_size}.coverageBinner"
 
-    # Step 2: SavvyCNV
+    # Step 2: Select Suitable Controls
+    python3 ${SCRIPTS}/select_savvycnv_controls.py --case "${bin_outdir}/${sample}.${d_size}.coverageBinner" \
+            --controls ${controls_dir}/*.${bin_size}.* -d ${bin_size} -o ${bin_outdir} --sv 0
+
+    # Step 3: SavvyCNV
     java -Xmx200g SavvyCNV \
         -d "${d_size}" -trans 0.0000000001 -sv 0 \
         -a -cytoBands "${cytobands_file}" \
         -case "${bin_outdir}/${sample}.${d_size}.coverageBinner" \
         -control ${controls_dir}/*.${d_size}.coverageBinner \
-        -data -headers > "${bin_outdir}/${sample}.${d_size}.CNVs.raw.tsv"
+        -data -headers > "${bin_outdir}/${sample}.${d_size}.CNVs.raw.tsv" 2> "${bin_outdir}/${sample}.${d_size}.CNVs.raw.log"
 
-    # Step 3: Filter CNVs (depth > 10 and (quality_per_size > 10 or (quality_per_size > 5 and relative_dosage > 0.1)))
-    awk 'BEGIN {FS=OFS="\t"} (NR == 1 || ($5 > 10 && (($8 > 10) || ($8 > 5 && $9 > 0.1))))' \
-        "${bin_outdir}/${sample}.${d_size}.CNVs.raw.tsv" > "${bin_outdir}/${sample}.${d_size}.CNVs.filtered.tsv"
+    # # Step 3: Filter CNVs (depth > 10 and (quality_per_size > 10 or (quality_per_size > 5 and relative_dosage > 0.1)))
+    # awk 'BEGIN {FS=OFS="\t"} (NR == 1 || ($5 > 10 && (($8 > 10) || ($8 > 5 && $9 > 0.1))))' \
+    #     "${bin_outdir}/${sample}.${d_size}.CNVs.raw.tsv" > "${bin_outdir}/${sample}.${d_size}.CNVs.filtered.tsv"
 
     # Step 3: Filter CNVs ()
-    # awk -f ${PIPELINE_DIR}/scripts/savvycnv_qc.awk "${bin_outdir}/${sample}.${d_size}.CNVs.raw.tsv" | cut -f1-10 > "${bin_outdir}/${sample}.${d_size}.CNVs.filtered.tsv"
+    awk -f ${SCRIPTS}/savvycnv_qc.awk "${bin_outdir}/${sample}.${d_size}.CNVs.raw.tsv" > "${bin_outdir}/${sample}.${d_size}.CNVs.filtered.tsv"
 
     # Step 4: Annotate CNVs using ClassifyCNV
     mkdir -p "${ClassifyCNV}/temp_${d_size}/"
@@ -86,13 +90,13 @@ run_cnv_analysis() {
     python3 "${ClassifyCNV}/ClassifyCNV.py" --infile "${ClassifyCNV}/${sample}_${d_size}.bed" --GenomeBuild hg38 --outdir "${ClassifyCNV}/temp_${d_size}/" > /dev/null
     cut -f2-7,43,44 "${ClassifyCNV}/temp_${d_size}/Scoresheet.txt" > "${bin_outdir}/${sample}.${d_size}.CNVs.annotated.tsv"
 
-    # Step 5: Filter annotated CNVs to exclude benign and intergenic CNVs
-    awk 'BEGIN {FS=OFS="\t"} (tolower($5) !~ /benign/ && $8 != "")' \
-        "${bin_outdir}/${sample}.${d_size}.CNVs.annotated.tsv" > "${bin_outdir}/${sample}.${d_size}.CNVs.annotated.filtered.tsv"
+    # # Step 5: Filter annotated CNVs to exclude benign and intergenic CNVs
+    # awk 'BEGIN {FS=OFS="\t"} (tolower($5) !~ /benign/ && $8 != "")' \
+    #     "${bin_outdir}/${sample}.${d_size}.CNVs.annotated.tsv" > "${bin_outdir}/${sample}.${d_size}.CNVs.annotated.filtered.tsv"
 
     # Step 6: Join annotated CNVs with filtered CNVs
     python3 ${PIPELINE_DIR}/scripts/join_cnvs.py \
-        "${bin_outdir}/${sample}.${d_size}.CNVs.annotated.filtered.tsv" \
+        "${bin_outdir}/${sample}.${d_size}.CNVs.annotated.tsv" \
         "${bin_outdir}/${sample}.${d_size}.CNVs.filtered.tsv" \
         "${bin_outdir}/${sample}.${d_size}.CNVs.tsv"
 
@@ -124,11 +128,11 @@ done | awk -F'\t' -v OFS='\t' '{ last[$20] = $0 } END { for (i in last) print la
 ( echo -e "Gene\tCount"; cut -f19 ${outdir}/${sample}_all_bins.tsv | sed 's/, /\n/g' | sort | uniq -c | \
 sed -E 's/^\s+//g' | sort -nr | awk -F' ' 'BEGIN {OFS="\t"} {print $2, $1}' ) > ${outdir}/${sample}_cnv_counts.tsv
 
-# Run the GeneBe API
-python3 ${PIPELINE_DIR}/scripts/cnv_genebe.py ${outdir}/${sample}_all_bins.tsv > ${outdir}/${sample}_CNVs.tsv
+# Annotate with GeneBe and Franklin APIs
+python3 ${SCRIPTS}/annotate_cnvs.py --input ${outdir}/${sample}_all_bins.tsv --output ${outdir}/${sample}_CNVs.tsv
 
 # Perform the HTML rendering
-python3 ${PIPELINE_DIR}/scripts/html_render.py ${outdir}/${sample}_CNVs.tsv ${PIPELINE_DIR}/scripts/cnv_template.html
+python3 ${SCRIPTS}/html_render.py ${outdir}/${sample}_CNVs.tsv ${PIPELINE_DIR}/scripts/cnv_template.html
 
 # rm ${outdir}/${sample}_all_bins.tsv
 

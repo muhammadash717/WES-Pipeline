@@ -81,11 +81,11 @@ REF="${PIPELINE_DIR}/tools/GRCh38/GCA_000001405.15_GRCh38_no_alt_analysis_set.fn
 [[ -f $REF ]] || { echo "ERROR: Reference genome file not found!" >&2; exit 1; }
 
 # Resolve Java binary and fail fast if Java 21 is unavailable
-JAVA_BIN=$(find_java_21) || { echo "ERROR: Java 21 not found. Please install Java 21 or set JAVA_HOME." >&2; exit 1; }
+JAVA_BIN=$(find_java_21) || { echo "ERROR: Java 21 not found or not executable: $JAVA_BIN" >&2; exit 1; }
 JAVA_OPTIONS="-Dsamjdk.use_async_io_read_samtools=true -Dsamjdk.use_async_io_write_samtools=true -Dsamjdk.use_async_io_write_tribble=false -Dsamjdk.compression_level=2"
 
 GATK_LOCAL_JAR="${PIPELINE_DIR}/tools/gatk-4.6.1.0/gatk-package-4.6.1.0-local.jar"
-[[ -f $GATK_LOCAL_JAR ]] || { echo "ERROR: GATK jar file not found!" >&2; exit 1; }
+[[ -f $GATK_LOCAL_JAR ]] || { echo "ERROR: GATK jar not found: $GATK_LOCAL_JAR" >&2; exit 1; }
 
 SAMTOOLS="${PIPELINE_DIR}/tools/samtools-1.22.1/samtools"
 [[ -f $SAMTOOLS ]] || { echo "ERROR: SAMtools executable not found!" >&2; exit 1; }
@@ -182,27 +182,41 @@ ALIGNMENT_START=$(date +%s); echo -ne "[`date`]\tStep 1: Alignment and BAM sorti
 ) &> ${OUTPUT_DIR}/logs/01_Alignment_BAMSorting.log
 print_elapsed_time "$ALIGNMENT_START"
 
+# ### Step 2a: Mark Duplicates... ###
+# DEDUP_START=$(date +%s); echo -ne "[`date`]\tStep 2a: Marking Duplicate Reads... "
+# (
+#     if [[ ! -f "${FLAG_DIR}/${SAMPLE_NAME}_MarkDuplicates.DONE" ]]; then
+#         if ${JAVA_BIN} -Xmx${MEMORY}G ${JAVA_OPTIONS} -jar ${GATK_LOCAL_JAR} MarkDuplicatesSpark \
+#             --input ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.sorted.bam \
+#             --output ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.dedup.bam \
+#             --tmp-dir ${TMP_DIR} \
+#             --metrics-file ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.dedup.metrics.txt \
+#             --conf spark.local.dir="$TMP_DIR" \
+#             --spark-master local[${SPARK_THREADS}] \
+#             --read-validation-stringency LENIENT \
+#             --create-output-bam-index true \
+#             --create-output-bam-splitting-index false \
+#             --conf spark.executor.cores=${SPARK_THREADS} \
+#             --conf spark.executor.memory=${SPARK_EXECUTOR_MEMORY}g \
+#             --conf spark.driver.memory=${SPARK_DRIVER_MEMORY}g \
+#             --conf spark.serializer=org.apache.spark.serializer.KryoSerializer \
+#             --conf spark.kryoserializer.buffer=64m \
+#             --conf spark.kryoserializer.buffer.max=1024m \
+#             --conf spark.hadoop.mapreduce.input.fileinputformat.split.minsize=0; then
+#             touch "${FLAG_DIR}/${SAMPLE_NAME}_MarkDuplicates.DONE" && rm -f "${FLAG_DIR}/${SAMPLE_NAME}_MarkDuplicates.FAIL"
+#         else
+#             touch "${FLAG_DIR}/${SAMPLE_NAME}_MarkDuplicates.FAIL"
+#             exit 1
+#         fi
+#     fi
+# ) &> ${OUTPUT_DIR}/logs/02_a_MarkDuplicates.log
+# print_elapsed_time "$DEDUP_START"
+
 ### Step 2a: Mark Duplicates... ###
 DEDUP_START=$(date +%s); echo -ne "[`date`]\tStep 2a: Marking Duplicate Reads... "
 (
     if [[ ! -f "${FLAG_DIR}/${SAMPLE_NAME}_MarkDuplicates.DONE" ]]; then
-        if ${JAVA_BIN} -Xmx${MEMORY}G ${JAVA_OPTIONS} -jar ${GATK_LOCAL_JAR} MarkDuplicatesSpark \
-            --input ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.sorted.bam \
-            --output ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.dedup.bam \
-            --tmp-dir ${TMP_DIR} \
-            --metrics-file ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.dedup.metrics.txt \
-            --conf spark.local.dir="$TMP_DIR" \
-            --spark-master local[${SPARK_THREADS}] \
-            --read-validation-stringency LENIENT \
-            --create-output-bam-index true \
-            --create-output-bam-splitting-index false \
-            --conf spark.executor.cores=${SPARK_THREADS} \
-            --conf spark.executor.memory=${SPARK_EXECUTOR_MEMORY}g \
-            --conf spark.driver.memory=${SPARK_DRIVER_MEMORY}g \
-            --conf spark.serializer=org.apache.spark.serializer.KryoSerializer \
-            --conf spark.kryoserializer.buffer=64m \
-            --conf spark.kryoserializer.buffer.max=1024m \
-            --conf spark.hadoop.mapreduce.input.fileinputformat.split.minsize=0; then
+        if bash ${SCRIPTS}/02_a_MarkDuplicates.sh ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.sorted.bam ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.dedup.bam; then
             touch "${FLAG_DIR}/${SAMPLE_NAME}_MarkDuplicates.DONE" && rm -f "${FLAG_DIR}/${SAMPLE_NAME}_MarkDuplicates.FAIL"
         else
             touch "${FLAG_DIR}/${SAMPLE_NAME}_MarkDuplicates.FAIL"
@@ -284,7 +298,7 @@ for i in "${CHROMOSOMES[@]}"; do
                     --tmp-dir ${TMP_DIR} &> ${OUTPUT_DIR}/logs/05_VariantCalling_chr${i}.log
 
                 (${BCFTOOLS} view --threads ${THREADS_PER_CHR} ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.raw.chr${i}.vcf.gz | \
-                    ${BCFTOOLS} filter -e 'ALT="*" || QUAL<30 || INFO/DP<20 || QD<2 || (TYPE="snp" && (GQ<10 || SOR>3 || FS>60 || MQ<40 || MQRankSum<-12.5 || ReadPosRankSum<-8)) || (TYPE="indel" && (MQ<60 || SOR > 10 || FS>200 || ReadPosRankSum<-20))' | \
+                    ${BCFTOOLS} filter -e 'ALT="*" || QUAL<30 || INFO/DP<20 || QD<2 || GQ<10 || (TYPE="snp" && (SOR>3 || FS>60 || MQ<40 || MQRankSum<-12.5 || ReadPosRankSum<-8)) || (TYPE="indel" && (MQ<60 || SOR > 10 || FS>200 || ReadPosRankSum<-20))' | \
                     ${BCFTOOLS} norm -m-both --threads ${THREADS_PER_CHR} -Oz -o ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.hard-filtered.chr${i}.vcf.gz && \
                     ${TABIX} ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.hard-filtered.chr${i}.vcf.gz ) &> ${OUTPUT_DIR}/logs/06_HardFiltering_chr${i}.log
 
@@ -354,7 +368,7 @@ GENEBE_START=$(date +%s); echo -ne "[`date`]\tStep 10: GeneBe Annotation... "
             GENDER=$(cat ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.gender_determination.txt | grep -oP "Gender:\s\K(.*)")
             python3 ${SCRIPTS}/new_priority_transcript.py ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.vcf.gz --output ${OUTPUT_DIR}/annotation/${SAMPLE_NAME} --gender ${GENDER} \
                     --hpo-data ${SCRIPTS}/gene_hpo_omim.tsv --genes-phenotypes ${SCRIPTS}/genes_to_all_phenotypes.tsv --patient-phenotype "${HPO}"
-            gzip -f ${OUTPUT_DIR}/annotation/${SAMPLE_NAME}_annotated.tsv
+            # gzip -f ${OUTPUT_DIR}/annotation/${SAMPLE_NAME}_annotated.tsv
             
             ## Running ExpansionHunter to detect nucleotides repeats (beta)
             # ${EXPANSION_HUNTER} --reads ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bqsr.bam --sex ${GENDER,,} --reference ${REF} --variant-catalog ${EXPANSION_CATALOG} --output-prefix ${OUTPUT_DIR}/expansions/${SAMPLE_NAME}_ExpansionHunter --log-level error

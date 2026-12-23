@@ -302,7 +302,7 @@ def ensure_index(samtools, aln, threads, reference=None):
         if os.path.isfile(cand):
             return
     log(f"Alignment index not found, indexing {aln}")
-    run([samtools, "index", "-@", str(threads)] + ref_args(reference) + [aln])
+    run([samtools, "index", "-@", str(threads)] + [aln])
 
 
 def bam_header_info(samtools, aln, reference=None):
@@ -316,9 +316,9 @@ def bam_header_info(samtools, aln, reference=None):
     return sample
 
 
-def read_idxstats(samtools, aln, reference=None):
+def read_idxstats(samtools, aln):
     rows = []
-    for line in run([samtools, "idxstats"] + ref_args(reference) + [aln]).splitlines():
+    for line in run([samtools, "idxstats"] + [aln]).splitlines():
         p = line.split("\t")
         if len(p) >= 4 and p[0] != "*":
             rows.append((p[0], int(p[1]), int(p[2]), int(p[3])))
@@ -343,8 +343,8 @@ def parse_flagstat(text):
     return d
 
 
-def alignment_metrics(samtools, aln, threads, reference=None):
-    fs = parse_flagstat(run([samtools, "flagstat", "-@", str(threads)] + ref_args(reference) + [aln]))
+def alignment_metrics(samtools, aln, threads):
+    fs = parse_flagstat(run([samtools, "flagstat", "--threads", str(threads)] + [aln]))
     total = fs.get("in total")
     primary = fs.get("primary", total)
     mapped = fs.get("primary mapped", fs.get("mapped"))
@@ -1991,7 +1991,7 @@ def main(argv=None):
     sv = run([samtools, "--version"]).splitlines()[0].strip()
 
     # ---- contigs / target ------------------------------------------------------------------------
-    idxstats = read_idxstats(samtools, a.bam, a.reference)
+    idxstats = read_idxstats(samtools, a.bam)
     contig_names = [c for c, _, _, _ in idxstats]
     contigs = [(c, L) for c, L, _, _ in idxstats]
     offsets = contig_offsets([L for _, L in contigs])
@@ -2027,7 +2027,7 @@ def main(argv=None):
         workers = max(len(plan["chunks"]), len(gplan["chunks"]) if gplan else 0)
         with cf.ThreadPoolExecutor(max_workers=3) as tp, cf.ProcessPoolExecutor(max_workers=workers,
                                                        mp_context=multiprocessing.get_context("spawn")) as pp:
-            f_align = tp.submit(alignment_metrics, samtools, a.bam, 2, a.reference)
+            f_align = tp.submit(alignment_metrics, samtools, a.bam, 2)
             f_stats = None if a.skip_stats else tp.submit(stats_metrics, samtools, a.bam, 2, a.reference)
             f_ont = tp.submit(count_on_target, samtools, a.bam, merged_bed, 2, a.reference)
             f_cov = submit_depth(pp, plan, samtools, a.bam, a, contig_names, offsets, a.reference)
