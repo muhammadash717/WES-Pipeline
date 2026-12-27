@@ -664,7 +664,7 @@ async def annotate_vcf(vcf_path: str, output_path: str, gender: str = None, verb
     clinical_df = clinical_df.rename(columns=column_mapping)
 
     # Save the clinical variants to a separate TSV for HTML rendering
-    clinical_output = output_path.replace("_raw.tsv", "_clinical.tsv")
+    clinical_output = output_path.replace("_raw.tsv", "_SNVs.tsv")
     clinical_df.to_csv(clinical_output, sep='\t', index=False)
     # print(f"*** Clinical variants (priority_score > 20) saved to: {clinical_output}")
 

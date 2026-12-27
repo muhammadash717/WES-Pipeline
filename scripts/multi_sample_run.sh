@@ -35,12 +35,14 @@ for R1_FILE in "$@"; do
 
     echo $SAMPLE_NAME >> "$FAMILY_DIR"/members.txt
 
-    cp ${OUTPUT_DIR}/annotation/${SAMPLE_NAME}_clinical.html ${OUTPUT_DIR}/annotation/${SAMPLE_NAME}_gene_counts.tsv \
-        ${OUTPUT_DIR}/cnv/${SAMPLE_NAME}_CNVs.html ${OUTPUT_DIR}/cnv/${SAMPLE_NAME}_cnv_counts.tsv "${FAMILY_DIR}/"
+    cp ${OUTPUT_DIR}/annotation/${SAMPLE_NAME}_SNVs.html ${OUTPUT_DIR}/annotation/${SAMPLE_NAME}_gene_counts.tsv \
+        ${OUTPUT_DIR}/cnv/${SAMPLE_NAME}_CNVs.html ${OUTPUT_DIR}/cnv/${SAMPLE_NAME}_cnv_counts.tsv \
+        ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}_QC_.pdf "${FAMILY_DIR}/"
 done
 
 cd ${FAMILY_DIR}
 bash ${SCRIPTS}/shared_genes_tsv.sh *_gene_counts.tsv
+rm ${FAMILY_DIR}/*.tsv
 
-echo -e "\n\nBatch processing for $# samples Completed.!"
+echo -e "Batch processing for $# samples Completed.!"
 echo "Results can be found at ${FAMILY_DIR}"

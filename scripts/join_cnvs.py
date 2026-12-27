@@ -5,9 +5,9 @@ import pandas as pd
 def get_zygosity(rd):
     if rd <= 0.1:
         return ["homozygous", "deletion"]
-    elif rd <= 0.75:
+    elif rd <= 0.9:
         return ["heterozygous", "deletion"]
-    elif rd <= 1.25:
+    elif rd <= 1.1:
         return ['normal', 'normal']
     elif rd <= 1.75:
         return ["heterozygous", "duplication"]
@@ -92,7 +92,7 @@ result = result.loc[:,["Chromosome", "Start", "End", "Zygosity", 'Type', "Classi
 
 # Splitting by genes
 result = result.copy()
-result['gene_symbol'] = result['gene_symbol'].str.split(', ')
+result['gene_symbol'] = result['gene_symbol'].fillna('').astype(str).str.split(', ')
 result = result.explode('gene_symbol')
 
 # Load HPO data
@@ -145,8 +145,8 @@ grouped['Bin_size'] = bin_size
 grouped = grouped.loc[:,["Bin_size", "Chromosome", "Start", "End", "Type", "Classification", "gene_symbol", "Zygosity", "OMIM", 'OMIM_gene', "Length", "Depth", "Quality_per_size", "Dosage", "Score", "Gene_description", 'Diseases_description', 'HPO_Terms', 'gene_name']]
 
 # Remove Benign CNVs and without OMIM
-grouped = grouped[grouped["Classification"] != "Benign"]
-grouped = grouped[grouped["OMIM"] != ""]
+# grouped = grouped[grouped["Classification"] != "Benign"]
+# grouped = grouped[grouped["OMIM"] != ""]
 
 grouped.rename(columns={ "gene_symbol": "Genes" }, inplace=True)
 

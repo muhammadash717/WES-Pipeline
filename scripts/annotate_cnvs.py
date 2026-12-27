@@ -60,7 +60,7 @@ GENEBE_FIELDS = ("af_max_gnomad_similar", "classification_level", "criteria_clas
 API_COLUMNS = {"franklin": [f"franklin_{f}" for f in FRANKLIN_FIELDS], "genebe": [f"genebe_{f}" for f in GENEBE_FIELDS]}
 ANNOTATION_COLUMNS = API_COLUMNS["franklin"] + API_COLUMNS["genebe"]
 
-REQUIRED_COLUMNS = ("chr", "start", "end", "type")
+REQUIRED_COLUMNS = ("Chromosome", "Start", "End", "Type")
 SV_TYPES = {"deletion": "DEL", "del": "DEL", "duplication": "DUP", "dup": "DUP"}
 RETRYABLE_STATUS = {408, 425, 429}  # plus every 5xx
 FLAG_VERSION = 1
@@ -682,8 +682,8 @@ def run(args: argparse.Namespace) -> int:
 
     write_flag(flag_path, meta, variants, pending, failures)  # saves "skipped" reasons
 
-    filtered_cnvs = filter_cnv_variants(output_path)
-    filtered_cnvs.to_csv(output_path.with_name(f"{output_path.stem}.filtered.tsv"), sep="\t", index=False)
+    # filtered_cnvs = filter_cnv_variants(output_path)
+    # filtered_cnvs.to_csv(output_path.with_name(f"{output_path.stem}.filtered.tsv"), sep="\t", index=False)
 
     LOG.info("Annotations complete.\n")
     total = len({v.key for v in variants})

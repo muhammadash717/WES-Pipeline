@@ -51,10 +51,6 @@ find_java_21() {
 # Directories
 SCRIPTS="$(dirname "$(readlink -f "$0")")"
 PIPELINE_DIR="$(dirname $SCRIPTS)"
-RESULTS_DIR="${PIPELINE_DIR}/results"
-OUTPUT_DIR="${RESULTS_DIR}/${SAMPLE_NAME}"
-TMP_DIR="${OUTPUT_DIR}/tmp"
-FLAG_DIR="${OUTPUT_DIR}/flags"
 
 JAVA_BIN=$(find_java_21) || { echo "ERROR: Java 21 not found. Please install Java 21 or set JAVA_HOME." >&2; exit 1; }
 [[ -x $JAVA_BIN ]]       || { echo "ERROR: Java not found or not executable: $JAVA_BIN" >&2; exit 1; }
@@ -123,7 +119,7 @@ cmd=(
     -jar "$GATK_LOCAL_JAR" MarkDuplicatesSpark
     --input "$input_bam"
     --output "$output"
-    --metrics-file "${output%.*}"
+    --metrics-file "${output%.*}"_metrics.txt
     --tmp-dir "$WORK_DIR"
     --conf "spark.local.dir=$WORK_DIR"
     --spark-master "local[${SPARK_THREADS}]"

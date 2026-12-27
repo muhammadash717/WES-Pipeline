@@ -582,7 +582,7 @@ async def annotate_vcf(vcf_path: str, output_path: str, gender: str = None, verb
     df["Franklin Class"] = '<a href="https://franklin.genoox.com/clinical-db/variant/snp/' + df["chr"].astype(str) + '-' + df["pos"].astype(str) + '-' + df["ref"].astype(str) + '-' + df["alt"].astype(str) + '-hg38" target="_blank">link</a>'
 
     # Save the clinical variants to a separate TSV for HTML rendering
-    clinical_output = output_path.replace("_raw_api.tsv", "_clinical.tsv")
+    clinical_output = output_path.replace("_raw_api.tsv", "_SNVs.tsv")
     clinical_df.to_csv(clinical_output, sep='\t', index=False)
     print(f"*** Clinical variants (Priority Score >= 20) saved to: {clinical_output}")
 

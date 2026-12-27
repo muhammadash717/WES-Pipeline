@@ -59,11 +59,15 @@ OUTPUT_DIR="${RESULTS_DIR}/${SAMPLE_NAME}"
 TMP_DIR="${OUTPUT_DIR}/tmp"
 FLAG_DIR="${OUTPUT_DIR}/flags"
 
+# Exit if there is less than 2TB of free space
+free_space=$(df -BT --output=avail ${RESULTS_DIR} | tail -1 | tr -dc '[0-9]')
+if [[ "$free_space" -lt 2 ]]; then echo "ERROR: There is less than 2TB of free space. Exiting..." && exit 1; fi
+
 # Exit if ${OUTPUT_DIR}/analysis_complete.txt exists, indicating a completed analysis (one line command)
 [[ -f "${OUTPUT_DIR}/analysis_complete.txt" ]] && { echo "ERROR: Analysis for ${SAMPLE_NAME} already completed!"; exit 1; }
 
 # Output folders
-mkdir -p ${OUTPUT_DIR}/{bam,vcf,annotation,logs,qc_metrics,cnv,flags,expansions}
+mkdir -p ${OUTPUT_DIR}/{bam,vcf,annotation,logs,qc_metrics,cnv,flags,expansions,final}
 mkdir -p ${TMP_DIR}
 mkdir -p ${FLAG_DIR}
 
@@ -108,10 +112,10 @@ EXPANSION_HUNTER="${PIPELINE_DIR}/tools/ExpansionHunter-v5.0.0-linux_x86_64/bin/
 EXPANSION_CATALOG="${PIPELINE_DIR}/tools/ExpansionHunter-v5.0.0-linux_x86_64/variant_catalog/hg38/variant_catalog.json"
 [[ -f $EXPANSION_CATALOG ]] || { echo "ERROR: Expansion Catalog file not found!" >&2; exit 1; }
 
-INTERVALS="${PIPELINE_DIR}/tools/twist_exome_bed_files/hg38_exome_v2.0.2_flanking_100bp"          # Splitted by chromosome (*_chr10.bed)
-INTERVALS_20bp="${PIPELINE_DIR}/tools/twist_exome_bed_files/hg38_exome_v2.0.2_flanking_20bp.bed"  # For the SNVs
-# INTERVALS="${PIPELINE_DIR}/tools/bgi_bed_files/BGI_Exome_V5_kit_flanking_100bp"
-# INTERVALS_20bp="${PIPELINE_DIR}/tools/bgi_bed_files/BGI_Exome_V5_kit_flanking_20bp.bed"
+# INTERVALS="${PIPELINE_DIR}/tools/twist_exome_bed_files/hg38_exome_v2.0.2_flanking_100bp"          # Splitted by chromosome (*_chr10.bed)
+# INTERVALS_20bp="${PIPELINE_DIR}/tools/twist_exome_bed_files/hg38_exome_v2.0.2_flanking_20bp.bed"  # For the SNVs
+INTERVALS="${PIPELINE_DIR}/tools/bgi_bed_files/BGI_Exome_V5_kit_flanking_100bp"
+INTERVALS_20bp="${PIPELINE_DIR}/tools/bgi_bed_files/BGI_Exome_V5_kit_flanking_20bp.bed"
 [[ -f $INTERVALS_20bp ]] || { echo "ERROR: 20bp Intervals BED file not found!" >&2; exit 1; }
 [[ -f "${INTERVALS}_chr10.bed" ]] || { echo "ERROR: Splitted Intervals are not found!" >&2; exit 1; }
 
@@ -128,14 +132,11 @@ CHRS=$((${#CHROMOSOMES[@]} - 2)) # exclude small chromosomes (M and Y)
 TOTAL_THREADS=$(nproc)
 THREADS=$((TOTAL_THREADS-1)) # Leave 1 thread as buffer
 BWA_THREADS=$((THREADS * 4 / 5)) # Using 80%        (Used also for QC)
-SORT_THREADS=$((THREADS * 3 / 10)) # Using 30%
-SPARK_THREADS=$((THREADS * 3 / 10)) # Using 30%
+# SORT_THREADS=$((THREADS * 3 / 10)) # Using 30%
 THREADS_PER_CHR=$(((THREADS / CHRS) + 1))
 
 TOTAL_MEMORY=$(free -g | awk '/^Mem:/ {print $7}')
 MEMORY=$((TOTAL_MEMORY))
-SPARK_EXECUTOR_MEMORY=$((MEMORY * 35 / 100))
-SPARK_DRIVER_MEMORY=$((SPARK_EXECUTOR_MEMORY * 33 / 100))
 MEMORY_PER_CHR=$(((MEMORY / CHRS) - 1))
 MEMORY_PER_THREAD=$(((MEMORY / THREADS) - 1))
 
@@ -167,19 +168,33 @@ echo
     fi
 ) &
 
-### Step 1: Alignment and BAM sorting... ###
-ALIGNMENT_START=$(date +%s); echo -ne "[`date`]\tStep 1: Alignment and BAM sorting... "
+# ### Step 1: Alignment... ###
+# ALIGNMENT_START=$(date +%s); echo -ne "[`date`]\tStep 1: Alignment... "
+# (
+#     if [[ ! -f "${FLAG_DIR}/${SAMPLE_NAME}_Alignment.DONE" ]]; then
+#         if ${BWA_MEM2} mem -t ${BWA_THREADS} -R "@RG\tID:${SAMPLE_NAME}\tSM:${SAMPLE_NAME}\tPL:MGI" ${REF} ${R1} ${R2} | \
+#             ${SAMTOOLS} sort -@ ${SORT_THREADS} -m ${MEMORY_PER_THREAD}G -l 1 --write-index -O BAM -T ${TMP_DIR} -o "${OUTPUT_DIR}/bam/${SAMPLE_NAME}.sorted.bam" -; then
+#             touch "${FLAG_DIR}/${SAMPLE_NAME}_Alignment.DONE" && rm -f "${FLAG_DIR}/${SAMPLE_NAME}_Alignment.FAIL"
+#         else
+#             touch "${FLAG_DIR}/${SAMPLE_NAME}_Alignment.FAIL"
+#             exit 1
+#         fi
+#     fi
+# ) &> ${OUTPUT_DIR}/logs/01_Alignment.log
+# print_elapsed_time "$ALIGNMENT_START"
+
+### Step 1: Alignment... ###
+ALIGNMENT_START=$(date +%s); echo -ne "[`date`]\tStep 1: Alignment... "
 (
     if [[ ! -f "${FLAG_DIR}/${SAMPLE_NAME}_Alignment.DONE" ]]; then
-        if ${BWA_MEM2} mem -t ${BWA_THREADS} -R "@RG\tID:${SAMPLE_NAME}\tSM:${SAMPLE_NAME}\tPL:MGI" ${REF} ${R1} ${R2} | \
-            ${SAMTOOLS} sort -@ ${SORT_THREADS} -m ${MEMORY_PER_THREAD}G -l 1 --write-index -O BAM -T ${TMP_DIR} -o "${OUTPUT_DIR}/bam/${SAMPLE_NAME}.sorted.bam" -; then
+        if bash ${SCRIPTS}/01_Alignment.sh ${R1} ${R2} ${REF} "${OUTPUT_DIR}/bam/${SAMPLE_NAME}.qgrouped.bam"; then
             touch "${FLAG_DIR}/${SAMPLE_NAME}_Alignment.DONE" && rm -f "${FLAG_DIR}/${SAMPLE_NAME}_Alignment.FAIL"
         else
             touch "${FLAG_DIR}/${SAMPLE_NAME}_Alignment.FAIL"
             exit 1
         fi
     fi
-) &> ${OUTPUT_DIR}/logs/01_Alignment_BAMSorting.log
+) &> ${OUTPUT_DIR}/logs/01_Alignment.log
 print_elapsed_time "$ALIGNMENT_START"
 
 # ### Step 2a: Mark Duplicates... ###
@@ -216,7 +231,8 @@ print_elapsed_time "$ALIGNMENT_START"
 DEDUP_START=$(date +%s); echo -ne "[`date`]\tStep 2a: Marking Duplicate Reads... "
 (
     if [[ ! -f "${FLAG_DIR}/${SAMPLE_NAME}_MarkDuplicates.DONE" ]]; then
-        if bash ${SCRIPTS}/02_a_MarkDuplicates.sh ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.sorted.bam ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.dedup.bam; then
+        if bash ${SCRIPTS}/02_a_MarkDuplicates.sh ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.qgrouped.bam ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.dedup.bam; then
+            cp ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.dedup_metrics.txt ${OUTPUT_DIR}/qc_metrics/ && \
             touch "${FLAG_DIR}/${SAMPLE_NAME}_MarkDuplicates.DONE" && rm -f "${FLAG_DIR}/${SAMPLE_NAME}_MarkDuplicates.FAIL"
         else
             touch "${FLAG_DIR}/${SAMPLE_NAME}_MarkDuplicates.FAIL"
@@ -323,7 +339,7 @@ MERGE_START=$(date +%s); echo -ne "[`date`]\tStep 8: Chromosomes Merging... "
 (
     if [[ ! -f "${FLAG_DIR}/${SAMPLE_NAME}_MergeChromosomes.DONE" ]]; then
         if (
-            ${SAMTOOLS} cat -o ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bqsr.bam   $(ls -v ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bqsr.chr*.bam) && ${SAMTOOLS} index ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bqsr.bam     &
+            ${SAMTOOLS} cat -o ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bam   $(ls -v ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bqsr.chr*.bam) && ${SAMTOOLS} index ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bam     &
             ${SAMTOOLS} cat -o ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.exonic.bam $(ls -v ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.exonic.chr*.bam) && ${SAMTOOLS} index ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.exonic.bam &
             ${BCFTOOLS} concat --threads ${THREADS} -Oz -o ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.phased.vcf.gz $(ls -v ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.phased.chr*.vcf.gz) && ${TABIX} ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.phased.vcf.gz &
             ${BCFTOOLS} concat --threads ${THREADS} -Oz -o ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.raw.vcf.gz    $(ls -v ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.raw.chr*.vcf.gz)    && ${TABIX} ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.raw.vcf.gz    &
@@ -360,60 +376,67 @@ echo -ne "[`date`]\tStep 9: Sex Determination... "
 GENDER=$(cat ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.gender_determination.txt | grep -oP "Gender:\s\K(.*)")
 echo "(${GENDER})"
 
-### Step 10: Annotation... ###
-GENEBE_START=$(date +%s); echo -ne "[`date`]\tStep 10: GeneBe Annotation... "
-(
-    if [[ ! -f "${FLAG_DIR}/${SAMPLE_NAME}_Annotation.DONE" ]]; then
-        if (
-            GENDER=$(cat ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.gender_determination.txt | grep -oP "Gender:\s\K(.*)")
-            python3 ${SCRIPTS}/new_priority_transcript.py ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.vcf.gz --output ${OUTPUT_DIR}/annotation/${SAMPLE_NAME} --gender ${GENDER} \
-                    --hpo-data ${SCRIPTS}/gene_hpo_omim.tsv --genes-phenotypes ${SCRIPTS}/genes_to_all_phenotypes.tsv --patient-phenotype "${HPO}"
-            # gzip -f ${OUTPUT_DIR}/annotation/${SAMPLE_NAME}_annotated.tsv
-            
-            ## Running ExpansionHunter to detect nucleotides repeats (beta)
-            # ${EXPANSION_HUNTER} --reads ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bqsr.bam --sex ${GENDER,,} --reference ${REF} --variant-catalog ${EXPANSION_CATALOG} --output-prefix ${OUTPUT_DIR}/expansions/${SAMPLE_NAME}_ExpansionHunter --log-level error
-            # (echo -e "CHROM\tSTART\tEND\tREF\tALT\tFILTER\tINFO_RU\tINFO_VARID\tINFO_REPID\tGT\tLC\tSO"; ${BCFTOOLS} query -i 'FILTER == "PASS" & ALT != "." && FORMAT/LC > 20' -f '%CHROM\t%POS\t%INFO/END\t%INFO/REF\t%ALT\t%FILTER\t%INFO/RU\t%INFO/VARID\t%INFO/REPID\t[%GT\t%LC\t%SO]\n' ${OUTPUT_DIR}/expansions/${SAMPLE_NAME}_ExpansionHunter.vcf) | sed -E 's/STR|[<>]//g' > ${OUTPUT_DIR}/expansions/${SAMPLE_NAME}_ExpansionHunter.tsv
-            
-        ); then
-            touch "${FLAG_DIR}/${SAMPLE_NAME}_Annotation.DONE" && rm -f "${FLAG_DIR}/${SAMPLE_NAME}_Annotation.FAIL"
-        else
-            touch "${FLAG_DIR}/${SAMPLE_NAME}_Annotation.FAIL"
-        fi
-    fi
-) &> ${OUTPUT_DIR}/logs/10_Annotation.log
-print_elapsed_time "$GENEBE_START"
+# ### Step 10: Annotation... ###
+# GENEBE_START=$(date +%s); echo -ne "[`date`]\tStep 10: GeneBe Annotation... "
+# (
+#     if [[ ! -f "${FLAG_DIR}/${SAMPLE_NAME}_Annotation.DONE" ]]; then
+#         if (
+#             GENDER=$(cat ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.gender_determination.txt | grep -oP "Gender:\s\K(.*)")
+#             python3 ${SCRIPTS}/annotation_2_htmls.py ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.vcf.gz --output ${OUTPUT_DIR}/annotation/${SAMPLE_NAME} --gender ${GENDER} \
+#                     --hpo-data ${SCRIPTS}/gene_hpo_omim.tsv --genes-phenotypes ${SCRIPTS}/genes_to_all_phenotypes.tsv --patient-phenotype "${HPO}"
+#         ); then
+#             touch "${FLAG_DIR}/${SAMPLE_NAME}_Annotation.DONE" && rm -f "${FLAG_DIR}/${SAMPLE_NAME}_Annotation.FAIL"
+#         else
+#             touch "${FLAG_DIR}/${SAMPLE_NAME}_Annotation.FAIL"
+#         fi
+#     fi
+# ) &> ${OUTPUT_DIR}/logs/10_Annotation.log
+# print_elapsed_time "$GENEBE_START"
 
-### Step 11: CNV Analysis... ###
-CNV_START=$(date +%s); echo -ne "[`date`]\tStep 11: CNV Analysis... "
-(
-    if [[ ! -f "${FLAG_DIR}/${SAMPLE_NAME}_CNVAnalysis.DONE" ]]; then
-        if (
-            GENDER=$(cat ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.gender_determination.txt | grep -oP "Gender:\s\K(.*)")
-            bash ${SCRIPTS}/CNV_analysis_multi_bin_parallel.sh ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bqsr.bam ${GENDER} ${OUTPUT_DIR}/cnv
-        ); then
-            touch "${FLAG_DIR}/${SAMPLE_NAME}_CNVAnalysis.DONE" && rm -f "${FLAG_DIR}/${SAMPLE_NAME}_CNVAnalysis.FAIL"
-        else
-            touch "${FLAG_DIR}/${SAMPLE_NAME}_CNVAnalysis.FAIL"
-        fi
-    fi
-) &> ${OUTPUT_DIR}/logs/11_CNV_Analysis.log
-print_elapsed_time "$CNV_START"
+# ### Step 11: CNV Analysis... ###
+# CNV_START=$(date +%s); echo -ne "[`date`]\tStep 11: CNV Analysis... "
+# (
+#     if [[ ! -f "${FLAG_DIR}/${SAMPLE_NAME}_CNVAnalysis.DONE" ]]; then
+#         if (
+#             GENDER=$(cat ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.gender_determination.txt | grep -oP "Gender:\s\K(.*)")
+#             bash ${SCRIPTS}/CNV_analysis_multi_bin_parallel.sh ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bam ${GENDER} ${OUTPUT_DIR}/cnv
+#         ); then
+#             touch "${FLAG_DIR}/${SAMPLE_NAME}_CNVAnalysis.DONE" && rm -f "${FLAG_DIR}/${SAMPLE_NAME}_CNVAnalysis.FAIL"
+#         else
+#             touch "${FLAG_DIR}/${SAMPLE_NAME}_CNVAnalysis.FAIL"
+#         fi
+#     fi
+# ) &> ${OUTPUT_DIR}/logs/11_CNV_Analysis.log
+# print_elapsed_time "$CNV_START"
 
-### Step 12: Cleaning up... ###
-CLEANUP_START=$(date +%s); echo -ne "[`date`]\tStep 12: Cleaning up... "
+# ### Step 12: Repeats Expansion Detection... ###
+# ExpansionHunter=$(date +%s); echo -ne "[`date`]\tStep 12: Repeats Expansion Detection... "
+# (
+#     if [[ ! -f "${FLAG_DIR}/${SAMPLE_NAME}_ExpansionHunter.DONE" ]]; then
+#         if (
+#             GENDER=$(cat ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.gender_determination.txt | grep -oP "Gender:\s\K(.*)")
+#             ${EXPANSION_HUNTER} --reads ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bam --sex ${GENDER,,} --reference ${REF} --variant-catalog ${EXPANSION_CATALOG} --output-prefix ${OUTPUT_DIR}/expansions/${SAMPLE_NAME}_ExpansionHunter --log-level error
+#             (echo -e "CHROM\tSTART\tEND\tREF\tALT\tFILTER\tINFO_RU\tINFO_VARID\tINFO_REPID\tGT\tLC\tSO"; ${BCFTOOLS} query -i 'FILTER == "PASS" & ALT != "." && FORMAT/LC > 20' -f '%CHROM\t%POS\t%INFO/END\t%INFO/REF\t%ALT\t%FILTER\t%INFO/RU\t%INFO/VARID\t%INFO/REPID\t[%GT\t%LC\t%SO]\n' ${OUTPUT_DIR}/expansions/${SAMPLE_NAME}_ExpansionHunter.vcf) | sed -E 's/STR|[<>]//g' > ${OUTPUT_DIR}/expansions/${SAMPLE_NAME}_ExpansionHunter.tsv
+#             rm ${OUTPUT_DIR}/expansions/${SAMPLE_NAME}_ExpansionHunter_realigned.bam
+#         ); then
+#             touch "${FLAG_DIR}/${SAMPLE_NAME}_ExpansionHunter.DONE" && rm -f "${FLAG_DIR}/${SAMPLE_NAME}_ExpansionHunter.FAIL"
+#         else
+#             touch "${FLAG_DIR}/${SAMPLE_NAME}_ExpansionHunter.FAIL"
+#         fi
+#     fi
+# ) &> ${OUTPUT_DIR}/logs/12_ExpansionHunter.log
+# print_elapsed_time "$ExpansionHunter"
+
+### Step 13: Cleaning up... ###
+CLEANUP_START=$(date +%s); echo -ne "[`date`]\tStep 13: Cleaning up... "
 (
     if [[ ! -f "${FLAG_DIR}/${SAMPLE_NAME}_Cleanup.DONE" ]]; then
         if (
-            # Appending the gender determination to the QC metrics file
-            # grep -v density ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.gender_determination.txt | sed -E 's/: /:\t/g' >> ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}_QC.txt &
-
             # Cleaning up the bam and vcf files
-            mv ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bqsr.bam ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bam
-            mv ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bqsr.bam.bai ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.bam.bai
-            # rm ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.sorted.*
-            rm ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.dedup.*
+            rm ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.qgrouped.bam
+            rm ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.dedup* &
             rm ${OUTPUT_DIR}/bam/${SAMPLE_NAME}.*chr* &
-            rm ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.*chr*
+            rm ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.*chr* &
             rm ${OUTPUT_DIR}/vcf/${SAMPLE_NAME}.phased* &
 
             # Collecting logs for the per-chromosome processes
@@ -423,9 +446,6 @@ CLEANUP_START=$(date +%s); echo -ne "[`date`]\tStep 12: Cleaning up... "
             cat $(ls -v ${OUTPUT_DIR}/logs/05_VariantCalling_chr*.log) > ${OUTPUT_DIR}/logs/05_VariantCalling.log && rm ${OUTPUT_DIR}/logs/05_VariantCalling_chr*.log &
             cat $(ls -v ${OUTPUT_DIR}/logs/06_HardFiltering_chr*.log) > ${OUTPUT_DIR}/logs/06_HardFiltering.log && rm ${OUTPUT_DIR}/logs/06_HardFiltering_chr*.log &
             cat $(ls -v ${OUTPUT_DIR}/logs/07_Phasing_chr*.log) > ${OUTPUT_DIR}/logs/07_Phasing.log && rm ${OUTPUT_DIR}/logs/07_Phasing_chr*.log &
-
-            # Cleaning CNV bin directories
-            # rm -rf ${OUTPUT_DIR}/cnv/bin_*
 
             # Cleaning up the QC processes
             rm ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}.bqsr_data.chr*.table ${OUTPUT_DIR}/qc_metrics/*_fastqc.zip &
@@ -438,14 +458,20 @@ CLEANUP_START=$(date +%s); echo -ne "[`date`]\tStep 12: Cleaning up... "
             exit 1
         fi
     fi
-) &> ${OUTPUT_DIR}/logs/12_CleaningUp.log
+) &> ${OUTPUT_DIR}/logs/13_CleaningUp.log
 print_elapsed_time "$CLEANUP_START"
 
 grep -iP "error|warn|fail|exception|critical|fatal|trace|stack" ${OUTPUT_DIR}/logs/*.log | cut -d' ' -f2- | sort | uniq >> ${OUTPUT_DIR}/${SAMPLE_NAME}.stderr.log
-ls "${FLAG_DIR}/" | grep -q "FAIL" || touch ${OUTPUT_DIR}/analysis_complete.txt
 
-rmdir ${TMP_DIR} && echo -ne "[`date`]\tPipeline complete. GoodBye! " || echo -ne "[`date`]\tSome errors occurred. tmp directory is not empty. "
+if ! ls "${FLAG_DIR}/" | grep -q "FAIL" && rmdir "${TMP_DIR}"; then
+    # cp ${OUTPUT_DIR}/annotation/${SAMPLE_NAME}_SNVs.html ${OUTPUT_DIR}/annotation/${SAMPLE_NAME}_gene_counts.tsv \
+    #    ${OUTPUT_DIR}/cnv/${SAMPLE_NAME}_CNVs.html ${OUTPUT_DIR}/qc_metrics/${SAMPLE_NAME}_QC.pdf \
+    #    ${OUTPUT_DIR}/final && \
+       touch "${OUTPUT_DIR}/analysis_complete.txt" && echo -ne "[$(date)]\tPipeline complete. GoodBye! "
+else
+    echo -ne "[$(date)]\tSome errors may have occurred. "
+fi
 print_elapsed_time "$START"
 
 # Deactivate the virtual environment (if activated)
-#[[ -f "${PIPELINE_DIR}/venv/bin/activate" ]] && deactivate
+[[ -f "${PIPELINE_DIR}/venv/bin/activate" ]] && deactivate

@@ -517,7 +517,7 @@ async def annotate_vcf(vcf_path: str, output_path: str, gender: str = None, batc
     if "OMIM Phenotype IDs" in clinical_df.columns: 
         clinical_df["OMIM Phenotype IDs"] = clinical_df["OMIM Phenotype IDs"].apply(lambda row: '<br>'.join(f'<a href="https://omim.org/entry/{i.replace("OMIM:", "").strip()}" target="_blank">{i.strip()}</a>' for i in str(row).split(';')) if pd.notnull(row) else '')
     
-    clinical_output = output_path.replace("_raw_api.tsv", "_clinical.tsv")
+    clinical_output = output_path.replace("_raw_api.tsv", "_SNVs.tsv")
     score_10_output = output_path.replace("_raw_api.tsv", "_score_10.tsv")
     score_00_output = output_path.replace("_raw_api.tsv", "_score_00.tsv")
     clinical_df[clinical_df['Priority Score'] >= 20].to_csv(clinical_output, sep='\t', index=False)

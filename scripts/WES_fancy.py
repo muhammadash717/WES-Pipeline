@@ -17,13 +17,13 @@ ascii_art = pyfiglet.figlet_format("WES Pipeline", font="slant")
 
 # Create the content
 content = Text(ascii_art, style="bold blue")
-content.append("WES Analysis Pipeline ", style="bold white")
-content.append("(v1.0.0 | Build 2025)\n", style="dim white")
+content.append("WES Analysis Pipeline 🧬 ", style="bold white")
+content.append("(v2.0 | Build 2027)\n", style="dim white")
 
 # Metadata section
 meta_text = Text()
 meta_text.append("Made with ❤️  by Muhammad Ashraf\n", style="bold italic white")
-meta_text.append("GitHub Repo: ", style="bold white")
+meta_text.append("GitHub Repo 👾 ", style="bold white")
 meta_text.append("github.com/muhammadash717/WES-Pipeline\n", style="underline blue")
 
 # Combine

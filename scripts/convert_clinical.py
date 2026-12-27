@@ -68,7 +68,7 @@ if "dbSNP" in converted_df.columns: converted_df["dbSNP"] = '<a href="https://ww
 if "OMIM Phenotype IDs" in converted_df.columns: 
     converted_df["OMIM Phenotype IDs"] = converted_df["OMIM Phenotype IDs"].apply(lambda row: '<br>'.join(f'<a href="https://omim.org/entry/{i.replace("OMIM:", "").strip()}" target="_blank">{i.strip()}</a>' for i in str(row).split(';')) if pd.notnull(row) else '')
 
-converted_output = input_tsv.replace(".tsv", "_converted_clinical.tsv")
+converted_output = input_tsv.replace(".tsv", "_converted_SNVs.tsv")
 converted_df.to_csv(converted_output, sep='\t', index=False)
 
 subprocess.run(["python3", os.path.join(script_path, "html_render.py"), converted_output, os.path.join(script_path, "snv_template.html")], check=True, capture_output=True, text=True)
